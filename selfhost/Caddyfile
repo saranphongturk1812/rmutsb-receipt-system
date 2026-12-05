@@ -1,0 +1,13 @@
+{$DOMAIN} {
+	encode gzip
+
+	# แทน Google Apps Script (API ข้อมูล + ส่งอีเมล)
+	handle_path /gas* {
+		reverse_proxy receipt-api:8080
+	}
+
+	# Supabase ผ่าน Kong (REST, Auth, Realtime/WebSocket, Storage, Studio)
+	handle {
+		reverse_proxy kong:8000
+	}
+}
