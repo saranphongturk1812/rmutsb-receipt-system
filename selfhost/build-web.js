@@ -29,6 +29,16 @@ for (const file of ["index.html", "hub.html", "supabase-config.js"]) {
   // กันพลาด: ต้องไม่เหลือที่อยู่ของระบบจริง
   const left = text.match(/https:\/\/(?!x{20})[a-z0-9]{20}\.supabase\.co|macros\/s\/AKfycb[\w-]{20,}/g);
   if (left) throw new Error(`${file} ยังมีที่อยู่ระบบเดิม: ${left.join(", ")}`);
+  // รหัสผ่านตัวอย่างที่ฝังมากับหน้าเว็บ: self-host ตรวจรหัสที่ receipt-api จึงไม่ต้องส่งออกไป
+  text = text
+    .replace(/^\s*"password": "[^"]*",\r?\n/gm, "")
+    .replace(/(<span class="code-badge">)(?:admin1234|user\d+|123456|Rmus1234)(<\/span>)/g, "$1ติดต่อผู้ดูแลระบบ$2")
+    .replace(/Rmus1234|rmus1234|admin1234/g, "-");
+  if (file === "supabase-config.js") {
+    const off = 'const DEFAULT_AUTH_API = "";';
+    if (!text.includes(off)) throw new Error("ไม่พบ DEFAULT_AUTH_API ใน supabase-config.js");
+    text = text.replace(off, `const DEFAULT_AUTH_API = "${apiUrl}/gas";`);
+  }
   fs.writeFileSync(path.join(out, file), text);
 }
 // แบบฟอร์มที่หน้าเว็บให้ดาวน์โหลด

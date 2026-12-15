@@ -3,11 +3,16 @@
  * - API ข้อมูล: GET/POST แบบเดียวกับ google-apps-script.js (action=ping|getState|getReceipts|getTrueMaxNo,
  *   POST action=issueBatchReceipts|syncState|addReceipt|initSheet) เก็บข้อมูลใน Postgres แทน Google Sheet
  * - ส่งอีเมล: POST /mail รับ payload {to, toName, subject, html, text} แบบ webhook เดิม แล้วส่งผ่าน SMTP
+ * - ล็อกอินและบันทึกหน้าเว็บ: POST action=login|saveAppState, GET action=me (ดู auth.js)
+ * - ทุกคำขอยกเว้น ping และ login ต้องมี Authorization: Bearer <token> ส่วน API แบบ Apps Script เดิมเฉพาะแอดมิน
  * - ส่งออก: GET ?action=exportCsv ได้ไฟล์ CSV หัวคอลัมน์เดียวกับชีต "ใบเสร็จรับเงิน"
  */
 const http = require("http");
 const { Pool } = require("pg");
 const nodemailer = require("nodemailer");
+const auth = require("./auth");
+
+if (!process.env.JWT_SECRET) throw new Error("ต้องตั้ง JWT_SECRET");
 
 const PORT = Number(process.env.PORT || 8080);
 const LOCK_KEY = 704001; // advisory lock แทน LockService
@@ -151,6 +156,7 @@ async function withLock(fn) {
         message: "เซิร์ฟเวอร์กำลังประมวลผลคำขออื่นในเสี้ยววินาทีเดียวกัน (Lock Timeout) กรุณารอสักครู่แล้วลองอีกครั้ง",
       };
     }
+    await c.query("set local lock_timeout = 0");
     const result = await fn(c);
     await c.query("commit");
     return result;
@@ -365,7 +371,7 @@ function send(res, code, body, type = "application/json; charset=utf-8", extra =
     "Content-Type": type,
     "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
     ...extra,
   });
   res.end(typeof body === "string" ? body : JSON.stringify(body));
@@ -394,6 +400,12 @@ http
       if (path === "/healthz") return send(res, 200, { ok: true });
 
       if (req.method === "GET") {
+        const action = url.searchParams.get("action");
+        if (action !== "ping") {
+          const session = await auth.requireSession(pool, req);
+          if (action === "me") return send(res, 200, { status: "success", user_id: session.user_id });
+          auth.requireAdmin(session);
+        }
         if (url.searchParams.get("action") === "exportCsv") {
           return send(res, 200, await exportCsv(), "text/csv; charset=utf-8", {
             "Content-Disposition": 'attachment; filename="receipts.csv"',
@@ -407,21 +419,38 @@ http
         let payload;
         try { payload = JSON.parse(raw); } catch { payload = Object.fromEntries(new URLSearchParams(raw)); }
         if (!payload || typeof payload !== "object") return send(res, 200, { status: "error", message: "No data payload received" });
+        if (payload.action === "login") {
+          const { code = 200, ...result } = await withLock((c) => auth.login(c, payload));
+          return send(res, code, result);
+        }
+        const session = await auth.requireSession(pool, req);
+        if (payload.action === "saveAppState") {
+          // ตรวจเซสชันซ้ำหลังได้ lock เผื่อสิทธิ์เพิ่งเปลี่ยนระหว่างรอ
+          return send(res, 200, await withLock(async (c) => auth.saveAppState(c, await auth.requireSession(c, req), payload)));
+        }
         if (path.endsWith("/mail") || (!payload.action && payload.to && payload.subject)) {
+          if (session.role !== "admin") {
+            // ผู้ใช้ทั่วไปส่งได้เฉพาะแจ้งเตือนถึงตัวเอง
+            const { data } = await auth.loadState(pool);
+            const me = data.users.find((u) => u.user_id === session.user_id);
+            if (!me || !me.email || payload.to !== me.email) throw new auth.HttpError(403, "ส่งอีเมลได้เฉพาะที่อยู่ของตนเอง");
+          }
           return send(res, 200, await handleMail(payload));
         }
+        auth.requireAdmin(session);
         return send(res, 200, await handlePost(payload));
       }
 
       send(res, 405, { status: "error", message: "Method not allowed" });
     } catch (err) {
+      if (err instanceof auth.HttpError) return send(res, err.code, { status: "error", message: err.message });
       console.error(err);
       send(res, 200, { status: "error", message: String(err && err.message ? err.message : err) });
     }
   })
   .listen(PORT, async () => {
     for (let i = 0; i < 30; i++) {
-      try { await initDb(); break; } catch (e) { console.log("รอฐานข้อมูล...", e.message); await new Promise((r) => setTimeout(r, 3000)); }
+      try { await initDb(); await withLock((c) => auth.absorbPlaintext(c)); break; } catch (e) { console.log("รอฐานข้อมูล...", e.message); await new Promise((r) => setTimeout(r, 3000)); }
     }
     console.log(`RMUTSB Receipt API listening on :${PORT}`);
   });

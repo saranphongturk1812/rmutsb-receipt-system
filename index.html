@@ -1369,6 +1369,13 @@
             <button type="button" class="btn btn-outline btn-sm" onclick="togglePasswordVisibility('unifiedPasswordInput', this)" style="padding:0 0.75rem; border-radius:8px;">แสดง</button>
           </div>
         </div>
+        <div id="unifiedNewPasswordWrap" style="display:none; margin-bottom:1.5rem;">
+          <div class="alert-box" style="font-size:0.86rem; margin-bottom:0.75rem; padding:0.65rem 0.9rem;">กรุณาตั้งรหัสผ่านใหม่ก่อนเข้าใช้งาน (อย่างน้อย 8 ตัวอักษร)</div>
+          <label class="form-label" for="unifiedNewPasswordInput">รหัสผ่านใหม่</label>
+          <input type="password" id="unifiedNewPasswordInput" class="form-control" minlength="8" autocomplete="new-password" style="margin-bottom:0.75rem;" />
+          <label class="form-label" for="unifiedNewPasswordConfirm">ยืนยันรหัสผ่านใหม่</label>
+          <input type="password" id="unifiedNewPasswordConfirm" class="form-control" minlength="8" autocomplete="new-password" />
+        </div>
         <button type="submit" class="btn btn-primary" id="unifiedLoginBtn" style="width:100%; height:38px; font-size:1rem; font-weight:600; background:linear-gradient(135deg, #0f2c59, #1e40af); border:none; border-radius:8px; box-shadow:0 4px 6px -1px rgba(15, 44, 89, 0.2);">
           เข้าสู่ระบบ
         </button>
@@ -3511,6 +3518,9 @@
       };
     }
 
+    const serverAuthConfig = window.RMUTSB_SERVER_AUTH || null; // { api, url, anonKey }
+    const isServerAuth = Boolean(serverAuthConfig);
+
     // Global Application State
     let supabaseClient = null;
     let realtimeChannel = null;
@@ -3959,7 +3969,8 @@
       merged.officeInfo = Object.assign({}, def.officeInfo, (rawState && rawState.officeInfo) || {});
       merged.admin = Object.assign({}, def.admin, (rawState && rawState.admin) || {});
       if (!merged.admin.adminUsername) merged.admin.adminUsername = "Admin";
-      if (!merged.admin.adminPassword) merged.admin.adminPassword = "admin1234";
+      if (isServerAuth) delete merged.admin.adminPassword;
+      else if (!merged.admin.adminPassword) merged.admin.adminPassword = "admin1234";
 
       let users = Array.isArray(merged.users) && merged.users.length > 0 ? merged.users.map(u => Object.assign({}, u)) : def.users.map(u => Object.assign({}, u));
 
@@ -3987,12 +3998,13 @@
 
       let hasAdmin = false;
       users = users.map((u, idx) => {
+        if (isServerAuth) delete u.password;
         if (u.role === "admin") {
           hasAdmin = true;
           if (!u.username || u.username === "admin@rmutsb.ac.th") {
             u.username = merged.admin.adminUsername || "Admin";
           }
-          if (!u.password) {
+          if (!u.password && !isServerAuth) {
             u.password = merged.admin.adminPassword || "admin1234";
           }
           if (!u.permission_level) u.permission_level = "full";
@@ -4004,7 +4016,7 @@
             else if (u.staff_code) u.username = u.staff_code.toLowerCase();
             else u.username = "user0" + (idx + 1);
           }
-          if (!u.password) {
+          if (!u.password && !isServerAuth) {
             u.password = "123456";
           }
           if (!u.permission_level) u.permission_level = "issuer";
@@ -4017,7 +4029,7 @@
         users.unshift({
           user_id: "admin-rmutsb-001",
           username: merged.admin.adminUsername || "Admin",
-          password: merged.admin.adminPassword || "admin1234",
+          password: isServerAuth ? undefined : (merged.admin.adminPassword || "admin1234"),
           email: "admin@rmutsb.ac.th",
           role: "admin",
           permission_level: "full",
@@ -4665,7 +4677,176 @@
       throw new Error((json && json.message) || "ไม่สามารถออกใบเสร็จเป็นชุดผ่าน Google Sheet ได้");
     }
 
+    // ======================== SERVER AUTH (self-host) ========================
+    // เปิดใช้เมื่อ build-web.js ใส่ DEFAULT_AUTH_API ใน supabase-config.js
+    // รหัสผ่านตรวจที่ receipt-api และการบันทึกทั้งหมดผ่าน receipt-api เท่านั้น
+    const SERVER_SESSION_KEY = "rmutsb_server_session";
+    let serverSession = null; // { token, expires_at, user_id }
+    let pendingPasswords = {}; // รหัสผ่านที่รอส่งพร้อมการบันทึกครั้งถัดไป { user_id: password }
+    let serverExpiryTimer = null;
+
+    async function callServerApi(payload, query = "") {
+      const headers = { "Content-Type": "application/json" };
+      if (serverSession) headers.Authorization = "Bearer " + serverSession.token;
+      let resp;
+      try {
+        resp = await fetch(serverAuthConfig.api + query, payload ? { method: "POST", headers, body: JSON.stringify(payload) } : { headers });
+      } catch (e) {
+        throw new Error("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจสอบเครือข่ายแล้วลองใหม่");
+      }
+      const json = await resp.json().catch(() => ({}));
+      if (!resp.ok || json.status === "error") {
+        const err = new Error(json.message || ("เซิร์ฟเวอร์ตอบกลับ HTTP " + resp.status));
+        err.status = resp.status;
+        throw err;
+      }
+      return json;
+    }
+
+    function setServerSession(session) {
+      serverSession = session;
+      if (session) safeSetItem(SERVER_SESSION_KEY, JSON.stringify(session));
+      else safeRemoveItem(SERVER_SESSION_KEY);
+    }
+
+    function clearServerSessionData() {
+      setServerSession(null);
+      pendingPasswords = {};
+      if (pollingTimer) clearInterval(pollingTimer);
+      if (serverExpiryTimer) clearInterval(serverExpiryTimer);
+      if (realtimeReconnectTimer) clearTimeout(realtimeReconnectTimer);
+      pollingTimer = serverExpiryTimer = realtimeReconnectTimer = null;
+      const client = supabaseClient;
+      supabaseClient = null;
+      realtimeChannel = null;
+      if (client) { try { client.removeAllChannels(); } catch (e) {} }
+      lastCloudUpdatedAt = null;
+      ["rmutsb_fallback_app_state", "rmutsb_app_state", "rmutsb_active_user_session"].forEach(safeRemoveItem);
+      appState = normalizeAndMigrateAppState(getDefaultAppState());
+    }
+
+    async function initServerAuthConnection() {
+      const txt = document.getElementById("connStatusText");
+      gasWebAppUrl = "";
+      ["modalUserPassword", "userProfilePassword", "quickAdminPassword"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) { el.required = false; el.placeholder = "เว้นว่างไว้หากไม่ต้องการเปลี่ยน"; }
+      });
+      const params = new URLSearchParams(window.location.search);
+      const loginName = params.get("u") || params.get("user") || params.get("username");
+      if (loginName) document.getElementById("unifiedUsernameInput").value = loginName;
+
+      let saved = null;
+      try { saved = JSON.parse(safeGetItem(SERVER_SESSION_KEY) || "null"); } catch (e) {}
+      clearServerSessionData();
+      if (txt) txt.textContent = "กรุณาเข้าสู่ระบบ";
+      if (!saved || !(saved.expires_at > Date.now())) return;
+      setServerSession(saved);
+      try {
+        await callServerApi(null, "?action=me");
+        await startServerSession();
+      } catch (err) {
+        if (err.status === 401) clearServerSessionData();
+        else {
+          supabaseClient = null; // เก็บ token ไว้ให้ลองใหม่เมื่อรีเฟรชหน้า
+          showToast(err.message, true);
+        }
+      }
+    }
+
+    async function startServerSession() {
+      if (!window.supabase) throw new Error("โหลดไลบรารีเชื่อมต่อฐานข้อมูลไม่สำเร็จ กรุณารีเฟรชหน้า");
+      supabaseClient = window.supabase.createClient(serverAuthConfig.url, serverAuthConfig.anonKey, {
+        accessToken: async () => (serverSession ? serverSession.token : null)
+      });
+      activeDbProvider = "supabase";
+      lastCloudUpdatedAt = null;
+      await loadAppStateFromStorageOrSupabase(false, true);
+      const me = lastCloudUpdatedAt && (appState.users || []).find(u => u.user_id === serverSession.user_id);
+      if (!me) throw new Error("โหลดข้อมูลจากเซิร์ฟเวอร์ไม่สำเร็จ กรุณาลองใหม่");
+      currentUser = Object.assign({}, me);
+      setupRealtimeAndPolling();
+      serverExpiryTimer = setInterval(() => {
+        if (serverSession && serverSession.expires_at <= Date.now()) endServerSession("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่");
+      }, 15000);
+      completePortalRouting(currentUser.role === "admin" ? "admin" : "user");
+    }
+
+    async function endServerSession(message) {
+      await handleLogout();
+      if (message) showToast(message, true);
+    }
+
+    async function submitServerLogin(username, password) {
+      const wrap = document.getElementById("unifiedNewPasswordWrap");
+      const newInp = document.getElementById("unifiedNewPasswordInput");
+      const confirmInp = document.getElementById("unifiedNewPasswordConfirm");
+      const payload = { action: "login", username, password };
+      if (wrap.style.display !== "none") {
+        if (newInp.value !== confirmInp.value) throw new Error("รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน");
+        payload.newPassword = newInp.value;
+      }
+      serverSession = null;
+      const res = await callServerApi(payload);
+      if (res.status === "must_change") {
+        wrap.style.display = "block";
+        newInp.focus();
+        return;
+      }
+      setServerSession({ token: res.token, expires_at: res.expires_at, user_id: res.user_id });
+      try {
+        await startServerSession();
+      } catch (err) {
+        clearServerSessionData();
+        throw err;
+      }
+      resetServerLoginForm();
+      if (currentUser.email && currentUser.email.includes("@")) {
+        sendLoginNotificationEmail(currentUser, currentUser.role === "admin" ? "admin" : "user").catch(e => console.warn("Login notification email warning:", e));
+      }
+      showToast("เข้าสู่ระบบเรียบร้อยแล้ว: " + currentUser.display_name);
+    }
+
+    function resetServerLoginForm() {
+      document.getElementById("unifiedNewPasswordWrap").style.display = "none";
+      ["unifiedPasswordInput", "unifiedNewPasswordInput", "unifiedNewPasswordConfirm"].forEach(id => {
+        document.getElementById(id).value = "";
+      });
+    }
+
+    async function persistAppStateToServer() {
+      const passwords = pendingPasswords;
+      const sentState = appState;
+      pendingPasswords = {};
+      try {
+        const res = await callServerApi({ action: "saveAppState", data: appState, base_updated_at: lastCloudUpdatedAt, passwords });
+        if (res.token) {
+          setServerSession({ token: res.token, expires_at: res.expires_at, user_id: serverSession.user_id });
+          if (supabaseClient) supabaseClient.realtime.setAuth(res.token);
+        }
+        // แอดมินบันทึกทั้งก้อน ข้อมูลในเครื่องจึงตรงกับเซิร์ฟเวอร์แล้ว ส่วนผู้ใช้อื่นให้ polling ดึงผลที่ผสานแล้วมาแทน
+        // ถ้า polling เปลี่ยน appState ระหว่างรอ ข้อมูลในเครื่องอาจเก่า ต้องโหลดใหม่
+        if (currentUser && currentUser.role === "admin") lastCloudUpdatedAt = appState === sentState ? res.updated_at : null;
+      } catch (err) {
+        if (err.status === 401) {
+          await endServerSession(err.message);
+        } else {
+          showToast("บันทึกไม่สำเร็จ: " + err.message, true);
+          isPersistingState = false;
+          lastCloudUpdatedAt = null; // ทิ้งการแก้ไขที่บันทึกไม่ได้ แล้วโหลดของจริงกลับมา
+          await loadAppStateFromStorageOrSupabase(false, true);
+        }
+        throw err;
+      }
+    }
+
+    function generateTemporaryPassword() {
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+      return Array.from(crypto.getRandomValues(new Uint32Array(12)), n => chars[n % chars.length]).join("");
+    }
+
     async function initDatabaseConnection() {
+      if (isServerAuth) return initServerAuthConnection();
       const cfg = window.RMUTSB_DATABASE_CONFIG || window.RMUTSB_SUPABASE_CONFIG || {
         url: BUILTIN_DEFAULT_SUPABASE_URL,
         anonKey: BUILTIN_DEFAULT_SUPABASE_ANON_KEY
@@ -4862,6 +5043,7 @@
     }
 
     function restoreSavedUserSession() {
+      if (isServerAuth) return; // ใช้ token จากเซิร์ฟเวอร์เท่านั้น
       const savedSession = safeGetItem("rmutsb_active_user_session");
       if (!savedSession) return;
       try {
@@ -5016,7 +5198,9 @@
         lastStateUpdatedAt = nowIso;
 
         // 1. บันทึกขึ้น Supabase ทันที เพื่อกระจาย Realtime WebSocket ระดับเสี้ยววินาที (< 50ms) ข้ามทุกเครื่อง
-        if (supabaseClient) {
+        if (isServerAuth) {
+          await persistAppStateToServer();
+        } else if (supabaseClient) {
           try {
             const { error: upErr } = await supabaseClient
               .from("app_state")
@@ -5240,6 +5424,7 @@
 
     // ======================== ROLE SELECTION & LOGIN LOGIC ========================
     function quickFallbackLogin(mode) {
+      if (isServerAuth) return;
       const users = appState.users || [];
       if (mode === "admin") {
         const adm = users.find(u => u.role === "admin" && u.active !== false) || users[0];
@@ -5337,6 +5522,11 @@
       }
 
       try {
+        if (isServerAuth) {
+          await submitServerLogin(rawLogin, password);
+          return;
+        }
+
         // ดึงข้อมูลสถานะล่าสุดพร้อม Timeout ป้องกันเน็ตเวิร์กค้าง
         try {
           await Promise.race([
@@ -5506,6 +5696,7 @@
 
     async function handleLoginSubmit(event, targetPortalRole) {
       event.preventDefault();
+      if (isServerAuth) return; // ใช้แบบฟอร์มล็อกอินรวมเท่านั้น
       const isAdminPortal = targetPortalRole === "admin";
       const emailEl = document.getElementById(isAdminPortal ? "adminEmailInput" : "userEmailInput");
       const passEl = document.getElementById(isAdminPortal ? "adminPasswordInput" : "userPasswordInput");
@@ -5761,6 +5952,10 @@
     }
 
     async function handleLogout() {
+      if (isServerAuth) {
+        clearServerSessionData();
+        resetServerLoginForm();
+      }
       safeRemoveItem("rmutsb_active_user_session");
       if (isSupabaseMode() && supabaseClient) {
         try { await supabaseClient.auth.signOut(); } catch (e) {}
@@ -5936,7 +6131,7 @@
         qUserEl.value = primaryAdmin.username || (appState.admin && appState.admin.adminUsername) || "Admin";
       }
       if (qPassEl && document.activeElement !== qPassEl) {
-        qPassEl.value = primaryAdmin.password || (appState.admin && appState.admin.adminPassword) || "admin1234";
+        qPassEl.value = isServerAuth ? "" : primaryAdmin.password || (appState.admin && appState.admin.adminPassword) || "admin1234";
       }
       if (qNameEl && document.activeElement !== qNameEl) {
         qNameEl.value = primaryAdmin.display_name || "ผู้ดูแลระบบการเงิน มทร.สุวรรณภูมิ";
@@ -5972,8 +6167,8 @@
               ${u.email ? `<div style="font-size:0.76rem; color:var(--slate-500);">${escapeHtml(u.email)}</div>` : ""}
             </td>
             <td style="white-space:nowrap;">
-              <code style="background:var(--slate-100); padding:2px 6px; border-radius:4px; margin-right:4px;">${displayPass}</code>
-              <button type="button" class="btn btn-outline btn-sm" style="padding:0.15rem 0.45rem; font-size:0.74rem;" onclick="toggleTablePasswordView('${escapeAttr(u.user_id)}')">${isShown ? 'ซ่อน' : 'ดู'}</button>
+              ${isServerAuth ? `<span style="color:var(--slate-500); font-size:0.8rem;">เข้ารหัสไว้</span>` : `<code style="background:var(--slate-100); padding:2px 6px; border-radius:4px; margin-right:4px;">${displayPass}</code>`}
+              <button type="button" class="btn btn-outline btn-sm" style="padding:0.15rem 0.45rem; font-size:0.74rem;${isServerAuth ? ' display:none;' : ''}" onclick="toggleTablePasswordView('${escapeAttr(u.user_id)}')">${isShown ? 'ซ่อน' : 'ดู'}</button>
             </td>
             <td><strong>${escapeHtml(u.display_name || "-")}</strong></td>
             <td>${escapeHtml(u.position || "-")}</td>
@@ -6003,7 +6198,7 @@
       const newDisplayName = document.getElementById("quickAdminDisplayName").value.trim();
       const newPosition = document.getElementById("quickAdminPosition").value.trim();
 
-      if (!newUsername || !newPassword) {
+      if (!newUsername || (!newPassword && !isServerAuth)) {
         showToast("กรุณาระบุทั้งชื่อผู้ใช้งาน (User Admin) และรหัสผ่าน (Password Admin)", true);
         return;
       }
@@ -6015,6 +6210,7 @@
 
       const users = [...(appState.users || [])];
       const adminIdx = users.findIndex(u => u.role === "admin");
+      if (isServerAuth && newPassword && adminIdx >= 0) pendingPasswords[users[adminIdx].user_id] = newPassword;
       if (adminIdx >= 0) {
         users[adminIdx] = Object.assign({}, users[adminIdx], {
           username: newUsername,
@@ -6239,7 +6435,7 @@
         document.getElementById("modalUserEditMode").value = "edit";
         document.getElementById("modalUserIdInput").value = u.user_id;
         document.getElementById("modalUserUsername").value = u.username || "";
-        document.getElementById("modalUserPassword").value = u.password || (u.role === "admin" ? "admin1234" : "123456");
+        document.getElementById("modalUserPassword").value = isServerAuth ? "" : u.password || (u.role === "admin" ? "admin1234" : "123456");
         document.getElementById("modalUserDisplayName").value = u.display_name || "";
         document.getElementById("modalUserStaffCode").value = u.staff_code || "";
         document.getElementById("modalUserEmail").value = u.email || "";
@@ -6275,7 +6471,7 @@
         document.getElementById("modalUserEditMode").value = "add";
         document.getElementById("modalUserIdInput").value = "usr-" + Date.now();
         document.getElementById("modalUserUsername").value = "";
-        document.getElementById("modalUserPassword").value = "123456";
+        document.getElementById("modalUserPassword").value = isServerAuth ? generateTemporaryPassword() : "123456";
         document.getElementById("modalUserDisplayName").value = "";
         let maxNum = 0;
         users.forEach(u => {
@@ -6328,7 +6524,7 @@
       const signatureDataUrl = document.getElementById("modalUserSignatureDataUrl").value || "";
       const signatureScale = parseInt(document.getElementById("modalUserSignatureScale").value, 10) || 100;
 
-      if (!username || !password) {
+      if (!username || (!password && (!isServerAuth || editMode === "add"))) {
         showToast("กรุณากรอกทั้งชื่อผู้ใช้งาน (Username) และรหัสผ่าน (Password)", true);
         return;
       }
@@ -6358,6 +6554,11 @@
         updated_at: new Date().toISOString()
       };
 
+      if (isServerAuth) {
+        delete profileRecord.password;
+        if (password) pendingPasswords[user_id] = password;
+      }
+
       const idx = users.findIndex(u => u.user_id === user_id);
       if (idx >= 0) {
         users[idx] = Object.assign({}, users[idx], profileRecord);
@@ -6379,13 +6580,14 @@
       }
 
       appState.users = users;
+      if (isServerAuth) await persistAppState(); // ต้องสำเร็จก่อนจึงปิดหน้าต่างและแจ้งผล
       closeUserModal();
       renderAdminUsersTable();
       refreshAllVisibleViewsPreservingForms();
       showToast(editMode === "edit" ? `แก้ไขข้อมูลผู้ใช้งาน "${display_name}" เรียบร้อยแล้ว` : `เพิ่มผู้ใช้งาน "${display_name}" (Username: ${username}) เรียบร้อยแล้ว`);
 
-      await persistAppState();
-      if (isSupabaseMode()) {
+      if (!isServerAuth) await persistAppState();
+      if (isSupabaseMode() && !isServerAuth) {
         try {
           await supabaseClient.from("profiles").upsert({
             user_id: profileRecord.user_id,
@@ -6407,7 +6609,7 @@
 
       // ส่งอีเมลแจ้งชื่อผู้ใช้งานและรหัสผ่านไปยังผู้ใช้งาน หากมีอีเมลและเลือกส่ง
       const sendEmailChecked = document.getElementById("modalUserSendCredentialsEmail")?.checked;
-      if (email && email.includes("@") && (sendEmailChecked || editMode === "add")) {
+      if (password && email && email.includes("@") && (sendEmailChecked || editMode === "add")) {
         await sendUserCredentialsEmail({
           username,
           password,
@@ -6549,7 +6751,7 @@
         showToast("กรุณากรอกชื่อผู้ใช้งาน (Username)", true);
         return;
       }
-      if (!newPassword) {
+      if (!newPassword && !isServerAuth) {
         showToast("กรุณากรอกรหัสผ่านเข้าใช้งาน", true);
         return;
       }
@@ -6583,6 +6785,11 @@
         signatureScale: signatureScale,
         updated_at: new Date().toISOString()
       };
+
+      if (isServerAuth) {
+        delete profileUpdate.password;
+        if (newPassword) pendingPasswords[currentUser.user_id] = newPassword;
+      }
 
       let updatedUser;
       if (idx >= 0) {
@@ -6629,7 +6836,7 @@
 
       await persistAppState();
 
-      if (isSupabaseMode() && supabaseClient) {
+      if (isSupabaseMode() && supabaseClient && !isServerAuth) {
         try {
           await supabaseClient.from("profiles").upsert({
             user_id: updatedUser.user_id,
@@ -6669,7 +6876,7 @@
       appState.users = users;
       renderAdminUsersTable();
       await persistAppState();
-      if (isSupabaseMode() && supabaseClient) {
+      if (isSupabaseMode() && supabaseClient && !isServerAuth) {
         try {
           await supabaseClient.from("profiles").update({ active: newActive, updated_at: users[idx].updated_at }).eq("user_id", userId);
         } catch (e) {
@@ -6690,7 +6897,7 @@
         `คุณต้องการลบผู้ใช้งาน "${targetUser ? targetUser.display_name : userId}" ออกจากระบบใช่หรือไม่?`,
         async () => {
           appState.users = (appState.users || []).filter(u => u.user_id !== userId && u.staff_code !== userId);
-          if (isSupabaseMode() && supabaseClient) {
+          if (isSupabaseMode() && supabaseClient && !isServerAuth) {
             try {
               await supabaseClient.from("profiles").delete().eq("user_id", userId);
             } catch (e) {
@@ -6972,8 +7179,8 @@ ${loginUrl}
         type,
         status: "pending",
         provider: emailConfig.provider || "webhook",
-        htmlContent,
-        textContent,
+        htmlContent: isServerAuth && type === "user_credentials" ? "" : htmlContent,
+        textContent: isServerAuth && type === "user_credentials" ? "(ไม่เก็บเนื้อหา เพราะมีรหัสผ่าน)" : textContent,
         error: null
       };
 
@@ -6993,7 +7200,11 @@ ${loginUrl}
             timestamp: new Date().toISOString()
           };
 
-          try {
+          if (isServerAuth && webhookUrl.startsWith(serverAuthConfig.api + "/")) {
+            await callServerApi(payload, webhookUrl.slice(serverAuthConfig.api.length));
+            logEntry.status = "success";
+            logEntry.provider = "webhook";
+          } else try {
             await fetch(webhookUrl, {
               method: "POST",
               headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -7104,12 +7315,28 @@ ${loginUrl}
       }
       openGenericConfirmModal(
         "ยืนยันการส่งข้อมูลเข้าใช้งานทางอีเมล",
-        `คุณต้องการส่งชื่อผู้ใช้งาน (${u.username}) และรหัสผ่าน ไปยังอีเมล "${u.email}" ใช่หรือไม่?`,
+        isServerAuth
+          ? `ระบบจะตั้งรหัสผ่านชั่วคราวใหม่ให้ "${u.username}" แล้วส่งไปที่ "${u.email}" รหัสผ่านเดิมจะใช้ไม่ได้ ดำเนินการต่อหรือไม่?`
+          : `คุณต้องการส่งชื่อผู้ใช้งาน (${u.username}) และรหัสผ่าน ไปยังอีเมล "${u.email}" ใช่หรือไม่?`,
         async () => {
+          const tempPassword = isServerAuth ? generateTemporaryPassword() : "";
+          if (isServerAuth) {
+            if (currentUser && u.user_id === currentUser.user_id) {
+              showToast("เปลี่ยนรหัสผ่านของตนเองได้ที่เมนูข้อมูลส่วนตัว", true);
+              return;
+            }
+            const mailCfg = appState.emailConfig || {};
+            if (mailCfg.enabled === false || mailCfg.notifyOnUserCreated === false || !(mailCfg.webhookUrl || mailCfg.emailjsPublicKey)) {
+              showToast("ยังไม่ได้เปิดระบบส่งอีเมล จึงยังไม่รีเซ็ตรหัสผ่าน", true);
+              return;
+            }
+            pendingPasswords[u.user_id] = tempPassword;
+            await persistAppState();
+          }
           showToast(`กำลังส่งข้อมูลเข้าใช้งานไปยังอีเมล ${u.email}...`);
           const res = await sendUserCredentialsEmail({
             username: u.username,
-            password: u.password || (u.role === "admin" ? "admin1234" : "123456"),
+            password: tempPassword || u.password || (u.role === "admin" ? "admin1234" : "123456"),
             displayName: u.display_name,
             staffCode: u.staff_code,
             position: u.position,
@@ -10205,6 +10432,10 @@ ${loginUrl}
     const GAS_WEBAPP_CODE = "/**\n * ============================================================================\n * Google Apps Script สำหรับระบบออกใบเสร็จรับเงิน มทร.สุวรรณภูมิ (RMUTSB)\n * รองรับการเชื่อมต่อแบบเรียลไทม์ และระบบป้องกันการออกใบเสร็จซ้ำระดับเสี้ยววินาที (High-Concurrency Lock)\n * ============================================================================\n * \n * คุณสมบัติขั้นสูงด้านความเสถียร (High Stability & Concurrency):\n * 1. LockService: ล็อกคิวประมวลผลระดับเซิร์ฟเวอร์สูงสุด 30 วินาที ป้องกัน Race Condition\n * 2. Atomic Batch Issue (issueBatchReceipts): รันเลขที่ใบเสร็จแบบ Atomic ป้องกันเลขซ้ำ 100%\n * 3. Batch Write Optimization: เขียนข้อมูลลงชีตครั้งเดียวด้วย setValues() ประมวลผลเสร็จในเสี้ยววินาที\n * 4. Non-Destructive Merge: รวมข้อมูลใบเสร็จอย่างชาญฉลาด ไม่ทับซ้อนและไม่ทำข้อมูลสูญหาย\n */\n\nconst SHEET_RECEIPTS = \"ใบเสร็จรับเงิน\";\nconst SHEET_SYSTEM_STATE = \"ข้อมูลระบบ\";\n\n// ======================== API ENDPOINTS (doGet) ========================\n\nfunction doGet(e) {\n  try {\n    const action = (e && e.parameter && e.parameter.action) || \"getState\";\n    \n    if (action === \"ping\") {\n      return jsonResponse({ \n        status: \"success\", \n        message: \"RMUTSB Google Sheet API is online\", \n        timestamp: new Date().toISOString() \n      });\n    }\n    \n    if (action === \"getState\") {\n      const state = loadSystemState();\n      try {\n        const sheetReceipts = getReceiptsFromSheet();\n        if (sheetReceipts && sheetReceipts.length > 0) {\n          if (!state.data) state.data = {};\n          if (!state.data.receipts) state.data.receipts = [];\n\n          const map = new Map();\n          state.data.receipts.forEach(r => {\n            if (r) {\n              const k = (r.bookNo || \"\") + \"-\" + (r.no || \"\");\n              map.set(k, r);\n            }\n          });\n\n          sheetReceipts.forEach(sr => {\n            if (sr && sr.bookNo && sr.no) {\n              const bUpper = String(sr.bookNo).trim().toUpperCase();\n              if (bUpper === \"AN704001\" || bUpper === \"TEST001\" || bUpper.startsWith(\"TEST\")) return;\n              const k = sr.bookNo + \"-\" + sr.no;\n              map.set(k, Object.assign({}, map.get(k) || {}, sr));\n            }\n          });\n\n          state.data.receipts = Array.from(map.values());\n\n          // ปรับปรุงค่า latest ของเล่มใบเสร็จให้เป็นเลขสูงสุดตามข้อมูลจริงเสมอ\n          if (Array.isArray(state.data.books)) {\n            state.data.books.forEach(b => {\n              const bReceipts = state.data.receipts.filter(r => r && r.bookNo === b.bookNo);\n              if (bReceipts.length > 0) {\n                const maxNo = Math.max(...bReceipts.map(r => parseInt(String(r.no || \"0\").replace(/\\D/g, \"\"), 10) || 0));\n                if (maxNo > (Number(b.latest) || 0)) b.latest = maxNo;\n              }\n            });\n          }\n        }\n      } catch (sheetErr) {\n        console.warn(\"Merge sheet receipts error:\", sheetErr);\n      }\n\n      return jsonResponse({\n        status: \"success\",\n        updated_at: state.updated_at || new Date().toISOString(),\n        data: state.data || null\n      });\n    }\n\n    if (action === \"getReceipts\") {\n      const receipts = getReceiptsFromSheet();\n      return jsonResponse({ status: \"success\", count: receipts.length, receipts: receipts });\n    }\n\n    if (action === \"getTrueMaxNo\") {\n      const bookNo = (e && e.parameter && e.parameter.bookNo) || \"\";\n      const state = loadSystemState();\n      const sheetReceipts = getReceiptsFromSheet();\n      let maxNo = 0;\n      sheetReceipts.forEach(r => {\n        if (!bookNo || r.bookNo === bookNo) {\n          const num = parseInt(String(r.no || \"0\").replace(/\\D/g, \"\"), 10) || 0;\n          if (num > maxNo) maxNo = num;\n        }\n      });\n      if (state.data && Array.isArray(state.data.receipts)) {\n        state.data.receipts.forEach(r => {\n          if (!bookNo || r.bookNo === bookNo) {\n            const num = parseInt(String(r.no || \"0\").replace(/\\D/g, \"\"), 10) || 0;\n            if (num > maxNo) maxNo = num;\n          }\n        });\n      }\n      return jsonResponse({ status: \"success\", bookNo: bookNo, maxNo: maxNo });\n    }\n\n    return jsonResponse({ status: \"success\", message: \"RMUTSB Receipt System Web App is ready\" });\n  } catch (err) {\n    return jsonResponse({ status: \"error\", message: err.toString() });\n  }\n}\n\n// ======================== API ENDPOINTS (doPost) ========================\n\nfunction doPost(e) {\n  // 1. ระบบ LockService ป้องกัน Race Condition เมื่อมีคำขอพร้อมกันในเสี้ยววินาที\n  const lock = LockService.getScriptLock();\n  const hasLock = lock.tryLock(30000); // รอคิวล็อกได้สูงสุด 30 วินาที\n  if (!hasLock) {\n    return jsonResponse({ \n      status: \"error\", \n      message: \"เซิร์ฟเวอร์กำลังประมวลผลคำขออื่นในเสี้ยววินาทีเดียวกัน (Lock Timeout) กรุณารอสักครู่แล้วลองอีกครั้ง\" \n    });\n  }\n\n  try {\n    let payload = null;\n    if (e && e.postData && e.postData.contents) {\n      try {\n        payload = JSON.parse(e.postData.contents);\n      } catch (jsonErr) {\n        payload = e.parameter;\n      }\n    } else if (e && e.parameter) {\n      payload = e.parameter;\n    }\n\n    if (!payload) {\n      return jsonResponse({ status: \"error\", message: \"No data payload received\" });\n    }\n\n    const action = payload.action || \"syncState\";\n    const nowIso = new Date().toISOString();\n\n    // -------------------------------------------------------------------------\n    // ACTION: issueBatch / issueBatchReceipts (Atomic Batch Issuance & Auto-Numbering)\n    // -------------------------------------------------------------------------\n    if (action === \"issueBatch\" || action === \"issueBatchReceipts\") {\n      const rows = payload.rows || payload.receipts || [];\n      if (!Array.isArray(rows) || rows.length === 0) {\n        return jsonResponse({ status: \"error\", message: \"ไม่มีรายการใบเสร็จในชุดข้อมูล\" });\n      }\n\n      const state = loadSystemState();\n      if (!state.data) state.data = {};\n      if (!Array.isArray(state.data.books)) state.data.books = [];\n      if (!Array.isArray(state.data.receipts)) state.data.receipts = [];\n\n      // ค้นหาเล่มใบเสร็จที่ Active\n      let targetBook = null;\n      let targetBookIdx = -1;\n      const reqBookNo = payload.bookNo || payload.targetBookNo;\n      if (reqBookNo) {\n        targetBookIdx = state.data.books.findIndex(b => b && b.bookNo === reqBookNo);\n      }\n      if (targetBookIdx < 0) {\n        targetBookIdx = state.data.books.findIndex(b => b && b.active && !b.closed);\n      }\n      if (targetBookIdx < 0 && state.data.books.length > 0) {\n        targetBookIdx = 0;\n      }\n\n      if (targetBookIdx >= 0) {\n        targetBook = state.data.books[targetBookIdx];\n      } else {\n        targetBook = { bookNo: \"RUS70001\", start: 1, end: 1000, latest: 0, digits: 4, active: true };\n        state.data.books.push(targetBook);\n        targetBookIdx = state.data.books.length - 1;\n      }\n\n      const digits = Math.max(Number(targetBook.digits || 4), 3);\n      const startNum = Number(targetBook.start || 1);\n\n      // ค้นหาเลขที่สูงสุดที่แท้จริงจากทั้ง Sheet และ State เพื่อป้องกันเลขซ้ำ 100%\n      const sheetReceipts = getReceiptsFromSheet();\n      let trueMax = Number(targetBook.latest || 0);\n\n      sheetReceipts.forEach(r => {\n        if (r && r.bookNo === targetBook.bookNo) {\n          const num = parseInt(String(r.no || \"0\").replace(/\\D/g, \"\"), 10) || 0;\n          if (num > trueMax) trueMax = num;\n        }\n      });\n      state.data.receipts.forEach(r => {\n        if (r && r.bookNo === targetBook.bookNo) {\n          const num = parseInt(String(r.no || \"0\").replace(/\\D/g, \"\"), 10) || 0;\n          if (num > trueMax) trueMax = num;\n        }\n      });\n\n      const newReceipts = [];\n      const newSheetRows = [];\n      const startBatchNo = Math.max(trueMax + 1, startNum);\n      let runningNo = startBatchNo;\n      const baseTs = Date.now();\n\n      const standardPrefixes = [\"นาย\", \"นาง\", \"นางสาว\", \"ดร.\", \"ผศ.\", \"รศ.\", \"ศ.\", \"ผศ.ดร.\", \"รศ.ดร.\"];\n\n      for (let i = 0; i < rows.length; i++) {\n        const row = rows[i];\n        const assignedNoStr = String(runningNo).padStart(digits, \"0\");\n        const receiptId = \"rcp-\" + baseTs + \"-\" + (i + 1) + \"-\" + Math.random().toString(36).substring(2, 6);\n        const createdAtIso = new Date(baseTs + i * 20).toISOString();\n\n        let prefixFormatted = \"\";\n        if (row.title) {\n          prefixFormatted = standardPrefixes.includes(row.title) ? row.title : (row.title + \" \");\n        }\n        const payerFullName = row.payerFullName || `${prefixFormatted}${row.firstName || \"\"}${row.lastName ? \" \" + row.lastName : \"\"}`.trim();\n\n        const rcp = {\n          id: receiptId,\n          bookNo: targetBook.bookNo,\n          no: assignedNoStr,\n          status: \"ปกติ\",\n          cancelReason: \"\",\n          createdAt: createdAtIso,\n          date: row.receiptDate || row.date || (payload.issuer && payload.issuer.receiptDate) || payload.receiptDate || nowIso.slice(0, 10),\n          time: row.receiptTime || row.time || (payload.issuer && payload.issuer.receiptTime) || payload.receiptTime || new Date().toTimeString().slice(0, 5),\n          payerType: row.payerType || \"บุคคลทั่วไป\",\n          paymentMethod: row.paymentMethod || \"เงินโอน\",\n          payerBank: row.payerBank || \"\",\n          universityBank: row.universityBank || \"ธนาคารกรุงไทย (128-0-79185-3)\",\n          transferDate: row.transferDate || \"\",\n          transferTime: row.transferTime || \"\",\n          title: row.title || \"\",\n          firstName: row.firstName || \"\",\n          lastName: row.lastName || \"\",\n          payerFullName: payerFullName,\n          detailLine1: row.detailLine1 || \"\",\n          studentCode: \"\",\n          detailLine2: row.detailLine2 || \"\",\n          items: Array.isArray(row.items) && row.items.length > 0 ? row.items : [\n            {\n              paymentItem: row.paymentItem || \"ค่าลงทะเบียน\",\n              projectName: row.projectName || \"โครงการอบรม\",\n              amount: Number(row.amount || row.totalAmount) || 0\n            }\n          ],\n          totalAmount: Number(row.amount || row.totalAmount) || 0,\n          issuerName: row.issuerName || (payload.issuer && payload.issuer.name) || \"เจ้าหน้าที่\",\n          issuerStaffCode: row.issuerStaffCode || (payload.issuer && payload.issuer.staffCode) || \"\",\n          issuerPosition: row.issuerPosition || (payload.issuer && payload.issuer.position) || \"นักวิชาการเงินและบัญชีชำนาญการ\",\n          issuerSignatureDataUrl: row.issuerSignatureDataUrl || (payload.issuer && payload.issuer.signatureDataUrl) || \"\",\n          issuerSignatureScale: row.issuerSignatureScale || (payload.issuer && payload.issuer.signatureScale) || 100\n        };\n\n        newReceipts.push(rcp);\n\n        // แปลงเป็นแถวข้อมูล Google Sheets\n        const nextIdx = sheetReceipts.length + i + 1;\n        newSheetRows.push(receiptToRow(rcp, nextIdx));\n\n        runningNo++;\n      }\n\n      // บันทึกลง Google Sheets แบบ Batch ต่อท้ายแถวเดิมทันที (เสร็จในเสี้ยววินาที)\n      const rSheet = getOrCreateSheet(SHEET_RECEIPTS);\n      if (rSheet.getLastRow() < 1) {\n        initReceiptSheetHeaders(rSheet);\n      }\n      const appendStartRow = rSheet.getLastRow() + 1;\n      rSheet.getRange(appendStartRow, 1, newSheetRows.length, RECEIPT_HEADERS.length).setValues(newSheetRows);\n\n      // จัดรูปแบบตัวเลขและกึ่งกลางใน Batch ที่เพิ่มใหม่\n      rSheet.getRange(appendStartRow, 12, newSheetRows.length, 1).setNumberFormat(\"#,##0.00\");\n      rSheet.getRange(appendStartRow, 1, newSheetRows.length, 5).setHorizontalAlignment(\"center\");\n      rSheet.getRange(appendStartRow, 18, newSheetRows.length, 1).setHorizontalAlignment(\"center\");\n\n      // ปรับปรุง System State\n      const endBatchNo = runningNo - 1;\n      targetBook.latest = endBatchNo;\n      if (endBatchNo > (Number(targetBook.end) || 100)) {\n        targetBook.end = Math.max((Number(targetBook.end) || 100) + 500, endBatchNo + 100);\n      }\n      state.data.books[targetBookIdx] = targetBook;\n      state.data.receipts = [...newReceipts, ...state.data.receipts];\n\n      saveSystemState(state.data, nowIso);\n\n      return jsonResponse({\n        status: \"success\",\n        message: \"ออกใบเสร็จรับเงินเป็นชุดสำเร็จแบบ Atomic Lock\",\n        count: newReceipts.length,\n        bookNo: targetBook.bookNo,\n        startNo: String(startBatchNo).padStart(digits, \"0\"),\n        endNo: String(endBatchNo).padStart(digits, \"0\"),\n        receipts: newReceipts,\n        updated_at: nowIso\n      });\n    }\n\n    // -------------------------------------------------------------------------\n    // ACTION: syncState / saveState (Safe Merge & Update)\n    // -------------------------------------------------------------------------\n    if (action === \"syncState\" || action === \"saveState\") {\n      const appStateData = payload.data || payload.appState || payload;\n      \n      // ดึงข้อมูลเดิมจากชีตมาผสาน (Non-Destructive Merge) เพื่อป้องกันข้อมูลทับซ้อน\n      const existingSheetReceipts = getReceiptsFromSheet();\n      const mergedMap = new Map();\n\n      // 1. นำข้อมูลจากชีตปัจจุบันตั้งเป็นฐาน (กรองเล่มที่ถูกลบออกจากระบบจริง เช่น AN704001, TEST001)\n      existingSheetReceipts.forEach(r => {\n        if (r && r.bookNo && r.no) {\n          const bUpper = String(r.bookNo).trim().toUpperCase();\n          if (bUpper === \"AN704001\" || bUpper === \"TEST001\" || bUpper.startsWith(\"TEST\")) return;\n          const k = String(r.bookNo).trim() + \"-\" + String(r.no).trim();\n          mergedMap.set(k, r);\n        }\n      });\n\n      // 2. นำข้อมูลที่ไคลเอนต์ส่งมาผสานเข้า\n      if (appStateData && Array.isArray(appStateData.receipts)) {\n        appStateData.receipts.forEach(r => {\n          if (r && r.bookNo && r.no) {\n            const k = String(r.bookNo).trim() + \"-\" + String(r.no).trim();\n            const existing = mergedMap.get(k);\n            if (!existing) {\n              mergedMap.set(k, r);\n            } else {\n              // ถ้ามีอยู่แล้ว ให้อัปเดตข้อมูลโดยคงสถานะการยกเลิกไว้หากถูกยกเลิกแล้ว\n              mergedMap.set(k, Object.assign({}, existing, r));\n            }\n          }\n        });\n      }\n\n      const mergedReceipts = Array.from(mergedMap.values());\n      appStateData.receipts = mergedReceipts;\n\n      // ปรับปรุงค่า latest ของทุกเล่มให้ตรงกับเลขสูงสุดจริง\n      if (Array.isArray(appStateData.books)) {\n        appStateData.books.forEach(b => {\n          const bReceipts = mergedReceipts.filter(r => r && r.bookNo === b.bookNo);\n          if (bReceipts.length > 0) {\n            const maxNo = Math.max(...bReceipts.map(r => parseInt(String(r.no || \"0\").replace(/\\D/g, \"\"), 10) || 0));\n            if (maxNo > (Number(b.latest) || 0)) b.latest = maxNo;\n          }\n        });\n      }\n\n      // บันทึกสถานะระบบลงชีตข้อมูลระบบ\n      saveSystemState(appStateData, nowIso);\n      \n      // เขียนใบเสร็จทั้งหมดลงชีตใบเสร็จรับเงิน\n      syncReceiptsToSheet(mergedReceipts);\n\n      return jsonResponse({\n        status: \"success\",\n        message: \"บันทึกและผสานข้อมูลขึ้น Google Sheet สำเร็จ\",\n        receiptsCount: mergedReceipts.length,\n        updated_at: nowIso\n      });\n    }\n\n    // -------------------------------------------------------------------------\n    // ACTION: addReceipt (Fast Add Single Receipt with Conflict Prevention)\n    // -------------------------------------------------------------------------\n    if (action === \"addReceipt\") {\n      const receipt = payload.receipt;\n      if (!receipt) {\n        return jsonResponse({ status: \"error\", message: \"No receipt object provided\" });\n      }\n\n      appendReceiptRow(receipt);\n      \n      if (payload.appState) {\n        saveSystemState(payload.appState, nowIso);\n      }\n\n      return jsonResponse({\n        status: \"success\",\n        message: \"เพิ่มใบเสร็จเลขที่ \" + (receipt.no || \"\") + \" เรียบร้อยแล้ว\",\n        receiptNo: receipt.no\n      });\n    }\n\n    // -------------------------------------------------------------------------\n    // ACTION: initSheet\n    // -------------------------------------------------------------------------\n    if (action === \"initSheet\") {\n      formatAllSheets();\n      return jsonResponse({ status: \"success\", message: \"จัดรูปแบบตารางสำเร็จ\" });\n    }\n\n    return jsonResponse({ status: \"error\", message: \"Unknown action: \" + action });\n  } catch (err) {\n    return jsonResponse({ status: \"error\", message: err.toString() });\n  } finally {\n    // ปลดล็อกเสมอ\n    lock.releaseLock();\n  }\n}\n\n// ======================== HELPER FUNCTIONS ========================\n\nfunction jsonResponse(data) {\n  return ContentService.createTextOutput(JSON.stringify(data))\n    .setMimeType(ContentService.MimeType.JSON);\n}\n\nfunction getOrCreateSheet(sheetName) {\n  const ss = SpreadsheetApp.getActiveSpreadsheet();\n  let sheet = ss.getSheetByName(sheetName);\n  if (!sheet) {\n    sheet = ss.insertSheet(sheetName);\n  }\n  return sheet;\n}\n\n/**\n * บันทึกสถานะระบบ (appState) ลงแท็บ \"ข้อมูลระบบ\"\n * แบ่ง Chunk ข้อมูลละ 40,000 ตัวอักษร เพื่อป้องกันข้อจำกัด 50,000 ตัวอักษรต่อเซลล์\n */\nfunction saveSystemState(stateObj, updatedIso) {\n  const sheet = getOrCreateSheet(SHEET_SYSTEM_STATE);\n  \n  if (sheet.getLastRow() < 1) {\n    sheet.getRange(1, 1, 1, 3).setValues([[\"ลำดับ Chunk\", \"ข้อมูลระบบ (System State JSON)\", \"วันที่อัปเดต\"]]);\n    sheet.getRange(1, 1, 1, 3).setBackground(\"#1e3a8a\").setFontColor(\"#ffffff\").setFontWeight(\"bold\");\n    sheet.setFrozenRows(1);\n  }\n\n  const jsonStr = JSON.stringify(stateObj);\n  const chunkSize = 40000;\n  const chunks = [];\n  for (let i = 0; i < jsonStr.length; i += chunkSize) {\n    chunks.push([\n      Math.floor(i / chunkSize) + 1,\n      jsonStr.substring(i, i + chunkSize),\n      updatedIso\n    ]);\n  }\n\n  const lastRow = Math.max(sheet.getLastRow(), 2);\n  sheet.getRange(2, 1, lastRow, 3).clearContent();\n\n  if (chunks.length > 0) {\n    sheet.getRange(2, 1, chunks.length, 3).setValues(chunks);\n  }\n}\n\n/**\n * โหลดสถานะระบบจากแท็บ \"ข้อมูลระบบ\"\n */\nfunction loadSystemState() {\n  const ss = SpreadsheetApp.getActiveSpreadsheet();\n  const sheet = ss.getSheetByName(SHEET_SYSTEM_STATE);\n  if (!sheet || sheet.getLastRow() < 2) {\n    return { updated_at: null, data: null };\n  }\n\n  const lastRow = sheet.getLastRow();\n  const values = sheet.getRange(2, 1, lastRow - 1, 3).getValues();\n  \n  let jsonStr = \"\";\n  let updatedIso = \"\";\n  for (let i = 0; i < values.length; i++) {\n    jsonStr += (values[i][1] || \"\");\n    if (values[i][2]) updatedIso = values[i][2];\n  }\n\n  try {\n    const data = JSON.parse(jsonStr);\n    return { updated_at: updatedIso, data: data };\n  } catch (e) {\n    return { updated_at: updatedIso, data: null, error: e.toString() };\n  }\n}\n\nconst RECEIPT_HEADERS = [\n  \"ลำดับ\",\n  \"เล่มที่\",\n  \"เลขที่\",\n  \"วันที่\",\n  \"เวลา\",\n  \"ชื่อผู้ชำระเงิน\",\n  \"ประเภทผู้ชำระ\",\n  \"สังกัด / หน่วยงาน (บรรทัด 1)\",\n  \"ที่อยู่ / จังหวัด (บรรทัด 2)\",\n  \"รายการชำระ\",\n  \"โครงการอบรม\",\n  \"จำนวนเงิน (บาท)\",\n  \"วิธีการชำระเงิน\",\n  \"ธนาคารต้นทาง (กรณีโอน)\",\n  \"วันที่โอน\",\n  \"เวลาโอน\",\n  \"เข้าบัญชีมหาวิทยาลัย\",\n  \"สถานะ\",\n  \"เหตุผลที่ยกเลิก\",\n  \"ผู้จัดทำใบเสร็จ\",\n  \"ตำแหน่งผู้จัดทำ\",\n  \"รหัสเจ้าหน้าที่\",\n  \"วันที่สร้างรายการ\",\n  \"รหัสอ้างอิงระบบ (ID)\"\n];\n\nfunction initReceiptSheetHeaders(sheet) {\n  if (sheet.getLastRow() < 1) {\n    sheet.getRange(1, 1, 1, RECEIPT_HEADERS.length).setValues([RECEIPT_HEADERS]);\n    sheet.getRange(1, 1, 1, RECEIPT_HEADERS.length)\n      .setBackground(\"#0f2c59\")\n      .setFontColor(\"#ffffff\")\n      .setFontWeight(\"bold\")\n      .setHorizontalAlignment(\"center\");\n    sheet.setFrozenRows(1);\n    sheet.setRowHeight(1, 28);\n  }\n}\n\nfunction receiptToRow(r, index) {\n  let itemName = \"\";\n  let projectName = \"\";\n  if (r.items && Array.isArray(r.items) && r.items.length > 0) {\n    itemName = r.items.map(it => it.paymentItem || \"\").filter(Boolean).join(\", \");\n    projectName = r.items.map(it => it.projectName || \"\").filter(Boolean).join(\" | \");\n  }\n\n  return [\n    index,\n    r.bookNo || \"\",\n    String(r.no || \"\"),\n    r.date || \"\",\n    r.time || \"\",\n    r.payerFullName || ((r.title || \"\") + (r.firstName || \"\") + \" \" + (r.lastName || \"\")).trim(),\n    r.payerType || \"บุคคลทั่วไป\",\n    r.detailLine1 || \"\",\n    r.detailLine2 || \"\",\n    itemName || \"ค่าลงทะเบียน\",\n    projectName || \"\",\n    Number(r.totalAmount) || 0,\n    r.paymentMethod || \"เงินโอน\",\n    r.payerBank || \"\",\n    r.transferDate || \"\",\n    r.transferTime || \"\",\n    r.universityBank || \"\",\n    r.status || \"ปกติ\",\n    r.cancelReason || \"\",\n    r.issuerName || \"\",\n    r.issuerPosition || \"\",\n    r.issuerStaffCode || \"\",\n    r.createdAt || \"\",\n    r.id || \"\"\n  ];\n}\n\nfunction syncReceiptsToSheet(receipts) {\n  const sheet = getOrCreateSheet(SHEET_RECEIPTS);\n  initReceiptSheetHeaders(sheet);\n\n  if (!receipts || receipts.length === 0) return;\n\n  const sorted = receipts.slice().sort((a, b) => {\n    const dateA = a.date || \"\";\n    const dateB = b.date || \"\";\n    if (dateA !== dateB) return dateA.localeCompare(dateB);\n    const bookCmp = String(a.bookNo || \"\").localeCompare(String(b.bookNo || \"\"));\n    if (bookCmp !== 0) return bookCmp;\n    const noA = parseInt(String(a.no || \"0\").replace(/\\D/g, \"\"), 10) || 0;\n    const noB = parseInt(String(b.no || \"0\").replace(/\\D/g, \"\"), 10) || 0;\n    if (noA !== noB) return noA - noB;\n    return (a.time || \"\").localeCompare(b.time || \"\");\n  });\n\n  const rows = [];\n  for (let i = 0; i < sorted.length; i++) {\n    rows.push(receiptToRow(sorted[i], i + 1));\n  }\n\n  const maxClear = Math.max(sheet.getLastRow(), rows.length + 1);\n  if (maxClear >= 2) {\n    sheet.getRange(2, 1, maxClear, RECEIPT_HEADERS.length).clearContent();\n  }\n\n  sheet.getRange(2, 1, rows.length, RECEIPT_HEADERS.length).setValues(rows);\n  sheet.getRange(2, 12, rows.length, 1).setNumberFormat(\"#,##0.00\");\n  sheet.getRange(2, 1, rows.length, 5).setHorizontalAlignment(\"center\");\n  sheet.getRange(2, 18, rows.length, 1).setHorizontalAlignment(\"center\");\n}\n\nfunction appendReceiptRow(r) {\n  const sheet = getOrCreateSheet(SHEET_RECEIPTS);\n  if (sheet.getLastRow() < 1) {\n    initReceiptSheetHeaders(sheet);\n  }\n  const nextIndex = sheet.getLastRow();\n  const row = receiptToRow(r, nextIndex);\n  sheet.appendRow(row);\n\n  const newRowIndex = sheet.getLastRow();\n  sheet.getRange(newRowIndex, 12).setNumberFormat(\"#,##0.00\");\n  sheet.getRange(newRowIndex, 1, 1, 5).setHorizontalAlignment(\"center\");\n  sheet.getRange(newRowIndex, 18).setHorizontalAlignment(\"center\");\n}\n\nfunction formatAllSheets() {\n  const ss = SpreadsheetApp.getActiveSpreadsheet();\n  const rSheet = getOrCreateSheet(SHEET_RECEIPTS);\n  initReceiptSheetHeaders(rSheet);\n  const sSheet = getOrCreateSheet(SHEET_SYSTEM_STATE);\n  if (sSheet.getLastRow() < 1) {\n    sSheet.getRange(1, 1, 1, 3).setValues([[\"ลำดับ Chunk\", \"ข้อมูลระบบ (System State JSON)\", \"วันที่อัปเดต\"]]);\n    sSheet.getRange(1, 1, 1, 3).setBackground(\"#1e3a8a\").setFontColor(\"#ffffff\").setFontWeight(\"bold\");\n  }\n}\n\nfunction getReceiptsFromSheet() {\n  const ss = SpreadsheetApp.getActiveSpreadsheet();\n  const sheet = ss.getSheetByName(SHEET_RECEIPTS);\n  if (!sheet || sheet.getLastRow() < 2) return [];\n  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, RECEIPT_HEADERS.length).getValues();\n  return rows.map(r => ({\n    noIndex: r[0],\n    bookNo: r[1],\n    no: String(r[2]),\n    date: r[3],\n    time: r[4],\n    payerFullName: r[5],\n    payerType: r[6],\n    detailLine1: r[7],\n    detailLine2: r[8],\n    paymentItem: r[9],\n    projectName: r[10],\n    totalAmount: r[11],\n    paymentMethod: r[12],\n    payerBank: r[13],\n    transferDate: r[14],\n    transferTime: r[15],\n    universityBank: r[16],\n    status: r[17],\n    cancelReason: r[18],\n    issuerName: r[19],\n    issuerPosition: r[20],\n    issuerStaffCode: r[21],\n    createdAt: r[22],\n    id: r[23]\n  }));\n}\n";
 
     function openDatabaseConfigModal(defaultTab = null) {
+      if (isServerAuth) {
+        showToast("การเชื่อมต่อฐานข้อมูลกำหนดที่เซิร์ฟเวอร์ ไม่ต้องตั้งค่าที่หน้าเว็บ");
+        return;
+      }
       const gasUrl = cleanGasUrl(safeGetItem("rmutsb_gas_url"));
       const gasInp = document.getElementById("cfgGasUrl");
       if (gasInp) gasInp.value = gasUrl || "";

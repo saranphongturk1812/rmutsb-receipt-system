@@ -10,6 +10,12 @@ const DEFAULT_SUPABASE_URL = "https://qrjkcsadqinujtpnsdvi.supabase.co";
 const DEFAULT_SUPABASE_ANON_KEY = "sb_publishable_mBEYicRTTxEo0JNlf3TLFg_1w7he-Gw";
 const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbwJ7OsSMtAeSY_NTSyF3157yMq4IF3hA2w16lkRZMDQruWVLa88k03DmqPS31SHUWGpMA/exec";
 
+// self-host เท่านั้น: build-web.js ใส่ที่อยู่ receipt-api เพื่อให้ล็อกอินและบันทึกผ่านเซิร์ฟเวอร์
+const DEFAULT_AUTH_API = "";
+if (DEFAULT_AUTH_API) {
+  window.RMUTSB_SERVER_AUTH = { api: DEFAULT_AUTH_API, url: DEFAULT_SUPABASE_URL, anonKey: DEFAULT_SUPABASE_ANON_KEY };
+}
+
 const SUPABASE_KEY_CANDIDATES = [
   DEFAULT_SUPABASE_ANON_KEY
 ];

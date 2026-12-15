@@ -43,6 +43,10 @@ if [ ! -f .env ]; then
   echo ">> สร้าง .env แล้ว (เก็บไฟล์นี้ให้ดี ห้าม commit)"
 fi
 
+# ล็อกอินผ่าน receipt-api เท่านั้น ไม่ใช้การสมัครสมาชิกของ Supabase Auth
+set_env DISABLE_SIGNUP true
+grep -q '^INITIAL_ADMIN_PASSWORD=' .env || set_env INITIAL_ADMIN_PASSWORD "$(node -p 'crypto.randomBytes(9).toString("base64url")')"
+
 # โหมดหลัง reverse proxy: บันทึกลง .env เพื่อให้รันซ้ำหรือสั่ง docker compose เองแล้วยังอยู่โหมดเดิม
 if [ "${PROXY:-}" = 1 ]; then
   set_env CADDY_SITE_ADDRESS :80
@@ -72,7 +76,9 @@ $DC restart caddy   # ให้ใช้ Caddyfile ล่าสุดเมื�
 echo ">> รอฐานข้อมูล..."
 until docker compose exec -T db pg_isready -U postgres >/dev/null 2>&1; do sleep 3; done
 sleep 10  # ให้ init script ของ Supabase ทำงานเสร็จ
-docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$HERE/../supabase/schema.sql"
+# transaction เดียวกัน เพื่อไม่ให้มีช่วงที่ตารางเปิดสาธารณะเมื่อรันซ้ำ
+cat "$HERE/../supabase/schema.sql" "$HERE/../supabase/secure.sql" | docker compose exec -T db psql -1 -U postgres -d postgres -v ON_ERROR_STOP=1
+$DC restart receipt-api   # ย้ายรหัสผ่านแบบข้อความธรรมดาที่ค้างอยู่เป็น hash
 
 echo
 echo "================= เสร็จแล้ว ================="
@@ -80,6 +86,7 @@ echo "หน้าเว็บใบเสร็จ: $WEB_URL  (ตั้งค�
 if grep -q '^CADDY_SITE_ADDRESS=:80' .env; then
   echo "Reverse proxy: ส่ง HTTP มาที่พอร์ต $(grep '^HTTP_PORT=' .env | cut -d= -f2-) ของเครื่องนี้ และเปิด Websockets"
 fi
+echo "ล็อกอินครั้งแรก (ถ้ายังไม่มีข้อมูล): Admin / ค่า INITIAL_ADMIN_PASSWORD ใน stack/.env"
 echo "Supabase URL : $BASE_URL"
 if [ -n "$LOCAL" ]; then STUDIO="$BASE_URL"; else STUDIO="http://localhost:9081 หลังรัน ssh -L 9081:127.0.0.1:8081 <user>@<IP เครื่องนี้>"; fi
 echo "Studio       : $STUDIO  (user: admin / รหัสอยู่ใน DASHBOARD_PASSWORD ใน stack/.env)"
