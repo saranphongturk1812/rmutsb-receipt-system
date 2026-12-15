@@ -25,6 +25,10 @@ const out = {
   SECRET_KEY_BASE: rand(32),
   VAULT_ENC_KEY: rand(16), // 32 ตัวอักษร
   PG_META_CRYPTO_KEY: rand(16),
+  REALTIME_DB_ENC_KEY: rand(8), // 16 ตัวอักษร
+  S3_PROTOCOL_ACCESS_KEY_ID: rand(16),
+  S3_PROTOCOL_ACCESS_KEY_SECRET: rand(32),
+  MINIO_ROOT_PASSWORD: rand(16),
   LOGFLARE_PUBLIC_ACCESS_TOKEN: rand(24),
   LOGFLARE_PRIVATE_ACCESS_TOKEN: rand(24),
 };

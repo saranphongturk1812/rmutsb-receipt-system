@@ -4553,7 +4553,17 @@
         if (match[0].includes("vuhihimohaheveiwfyyb")) return BUILTIN_DEFAULT_SUPABASE_URL;
         return match[0];
       }
+      // Supabase self-host: ใช้โดเมนของหน่วยงานเอง (ตัด path เช่น /rest/v1 ออก)
+      try {
+        const parsed = new URL(str);
+        const isDashboard = /(^|\.)supabase\.com$/i.test(parsed.hostname);
+        if (/^https?:$/.test(parsed.protocol) && !isDashboard) return parsed.origin;
+      } catch (e) {}
       return BUILTIN_DEFAULT_SUPABASE_URL;
+    }
+
+    function isSelfHostSupabaseUrl(u) {
+      return !/^https?:\/\/[a-z0-9_-]+\.supabase\.co$/i.test(u);
     }
 
     function cleanSupabaseKey(k) {
@@ -4720,6 +4730,10 @@
       restoreSavedUserSession();
 
       gasWebAppUrl = cleanGasUrl(safeGetItem("rmutsb_gas_url") || (window.RMUTSB_DATABASE_CONFIG && window.RMUTSB_DATABASE_CONFIG.getGasUrl && window.RMUTSB_DATABASE_CONFIG.getGasUrl()) || BUILTIN_DEFAULT_GAS_URL);
+      // self-host: ไม่อ่าน/เขียน Google Sheet กลางเดิมที่ฝังมากับระบบ
+      if (gasWebAppUrl === BUILTIN_DEFAULT_GAS_URL && isSelfHostSupabaseUrl(cleanSupabaseUrl(safeGetItem("rmutsb_supabase_url")))) {
+        gasWebAppUrl = "";
+      }
       const savedProvider = safeGetItem("rmutsb_active_db_provider") || "supabase";
 
       // 1. เชื่อมต่อฐานข้อมูลกลาง Supabase เป็นหลัก (High-Speed Real-time WebSocket < 50ms)
@@ -4728,7 +4742,8 @@
         const primaryUrl = cleanSupabaseUrl(cfg.supabaseUrl || cfg.url);
         const primaryKey = cleanSupabaseKey(cfg.supabaseAnonKey || cfg.anonKey);
         const candidates = [{ url: primaryUrl, key: primaryKey }];
-        if (primaryUrl !== BUILTIN_DEFAULT_SUPABASE_URL || primaryKey !== BUILTIN_DEFAULT_SUPABASE_ANON_KEY) {
+        // self-host: ห้ามสลับไป Cloud เดิมเมื่อเชื่อมต่อไม่ได้ มิฉะนั้นข้อมูลจะแยกสองที่และเลขใบเสร็จซ้ำ
+        if (!isSelfHostSupabaseUrl(primaryUrl) && (primaryUrl !== BUILTIN_DEFAULT_SUPABASE_URL || primaryKey !== BUILTIN_DEFAULT_SUPABASE_ANON_KEY)) {
           candidates.push({ url: BUILTIN_DEFAULT_SUPABASE_URL, key: BUILTIN_DEFAULT_SUPABASE_ANON_KEY });
         }
 

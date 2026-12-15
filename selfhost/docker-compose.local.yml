@@ -1,0 +1,15 @@
+# ใช้เพิ่มเฉพาะตอนทดลองบนเครื่องตัวเอง (DOMAIN=localhost)
+services:
+  db:
+    volumes:
+      # named volume แทน bind mount เพราะสิทธิ์ไฟล์ของ Postgres ใช้กับ NTFS ไม่ได้
+      - db-data:/var/lib/postgresql/data
+
+  caddy:
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./web:/srv/web:ro
+
+volumes:
+  db-data:

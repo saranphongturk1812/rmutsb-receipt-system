@@ -6,8 +6,8 @@
 		reverse_proxy receipt-api:8080
 	}
 
-	# Supabase ผ่าน Kong (REST, Auth, Realtime/WebSocket, Storage, Studio)
+	# Supabase ผ่าน API gateway (REST, Auth, Realtime/WebSocket, Storage, Studio)
 	handle {
-		reverse_proxy kong:8000
+		reverse_proxy api-gw:8000
 	}
 }

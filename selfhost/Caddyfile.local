@@ -1,0 +1,16 @@
+# ทดลองบนเครื่องตัวเอง (DOMAIN=localhost) — HTTP เท่านั้น ไม่ขอใบรับรอง
+http://localhost {
+	handle_path /gas* {
+		reverse_proxy receipt-api:8080
+	}
+	handle {
+		reverse_proxy api-gw:8000
+	}
+}
+
+# หน้าเว็บใบเสร็จชุดทดลอง (สร้างโดย setup.sh ให้ชี้มาที่เครื่องนี้)
+http://localhost:8080 {
+	root * /srv/web
+	header Cache-Control no-store
+	file_server
+}

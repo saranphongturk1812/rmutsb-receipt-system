@@ -1,0 +1,3 @@
+# ไฟล์ที่รันบน Linux/ใน container ต้องเป็น LF เสมอ แม้ checkout บน Windows
+selfhost/** text eol=lf
+supabase/*.sql text eol=lf

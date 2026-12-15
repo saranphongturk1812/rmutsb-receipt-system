@@ -24,6 +24,12 @@ function cleanSupabaseUrl(u) {
     }
     return match[0];
   }
+  // Supabase self-host: ใช้โดเมนของหน่วยงานเอง (ตัด path เช่น /rest/v1 ออก)
+  try {
+    const parsed = new URL(str);
+    const isDashboard = /(^|\.)supabase\.com$/i.test(parsed.hostname);
+    if (/^https?:$/.test(parsed.protocol) && !isDashboard) return parsed.origin;
+  } catch (e) {}
   return DEFAULT_SUPABASE_URL;
 }
 

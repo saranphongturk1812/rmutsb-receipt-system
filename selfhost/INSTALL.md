@@ -1,5 +1,7 @@
 # คู่มือติดตั้งระบบใบเสร็จ RMUTSB แบบ Self-host
 
+> ติดตั้งแล้ว? ดูวิธีใช้งานประจำวันที่ [USER_GUIDE.md](USER_GUIDE.md)
+
 คู่มือนี้ติดตั้ง **Supabase** (ฐานข้อมูล + ล็อกอิน) และ **receipt-api** (ตัวแทน Google Apps Script) บนเซิร์ฟเวอร์ของหน่วยงานเอง ด้วย Docker Compose ชุดเดียว
 
 ```
@@ -8,8 +10,23 @@
         ▼
   Caddy :443  ── https://DOMAIN/gas*  ──►  receipt-api :8080 ─┐
         │                                                     │
-        └──── https://DOMAIN/*  ──►  Kong ──► Supabase ───────┴──► Postgres
+        └──── https://DOMAIN/*  ──►  API gateway ──► Supabase ───────┴──► Postgres
 ```
+
+---
+
+## ทดลองบนเครื่องตัวเองก่อน (ไม่แตะข้อมูลจริง)
+
+เปิด Docker Desktop แล้วรันใน Git Bash:
+```bash
+cd selfhost
+DOMAIN=localhost bash ./setup.sh
+```
+- หน้าเว็บทดลอง: `http://localhost:8080` (สำเนาที่ชี้มาเครื่องนี้เท่านั้น)
+- Studio: `http://localhost`
+- แก้ `index.html` แล้วให้รันคำสั่งเดิมซ้ำ เพื่ออัปเดตหน้าเว็บทดลอง
+- ปิด: `docker compose -p supabase stop`  เปิดอีกครั้ง: `docker compose -p supabase start`
+- `stack/` ที่สร้างแบบ localhost ใช้กับเซิร์ฟเวอร์จริงไม่ได้ ให้ติดตั้งใหม่บนเซิร์ฟเวอร์
 
 ---
 
@@ -107,7 +124,7 @@ docker compose -f docker-compose.yml -f docker-compose.rmutsb.yml up -d
 
 อีเมลแจ้งเตือน: ในหน้า **✉️ การแจ้งเตือน** ใส่ Webhook URL = `https://db.rmutsb.ac.th/gas/mail`
 
-> ⚠️ **โหมด Supabase ต้องแก้โค้ดก่อน** — `cleanSupabaseUrl` ใน `supabase-config.js` รับเฉพาะ URL `*.supabase.co` ถ้าใส่โดเมนอื่นจะถูกเปลี่ยนกลับเป็นโปรเจกต์ Cloud เดิมโดยไม่แจ้งเตือน ต้องแก้ฟังก์ชันนี้และค่า default ใน `index.html` ก่อนใช้
+> เมื่อใช้ Supabase self-host หน้าเว็บจะไม่สลับไป Supabase Cloud หรือ Google Sheet เดิมเมื่อเซิร์ฟเวอร์ล่ม แต่จะเข้าโหมดในเครื่อง **ให้หยุดออกใบเสร็จจนกว่าจะเชื่อมต่อได้** เพื่อไม่ให้เลขซ้ำ
 
 เมื่อเปลี่ยนแล้ว เครื่องที่เคยใช้งานมาก่อนต้องตรวจหน้าตั้งค่าอีกครั้ง เพราะค่าเดิมจำไว้ในเบราว์เซอร์ (localStorage) ของแต่ละเครื่อง
 
@@ -142,6 +159,7 @@ set -e
 cd /path/to/rmutsb-receipt-system/selfhost/stack
 mkdir -p /var/backups/rmutsb
 docker compose exec -T db pg_dump -U postgres -d postgres -Fc \
+  -t public.app_state -t public.profiles -t 'gas.*' \
   > /var/backups/rmutsb/rmutsb-$(date +%F).dump
 find /var/backups/rmutsb -name '*.dump' -mtime +30 -delete   # เก็บ 30 วัน
 ```
@@ -152,10 +170,7 @@ chmod +x /opt/rmutsb-backup.sh
 ```
 ควรคัดลอกไฟล์สำรองไปเก็บนอกเซิร์ฟเวอร์ด้วย (NAS หรือ cloud storage)
 
-**กู้คืน:**
-```bash
-docker compose exec -T db pg_restore -U postgres -d postgres --clean --if-exists < /var/backups/rmutsb/rmutsb-YYYY-MM-DD.dump
-```
+**กู้คืน:** ทำตาม [USER_GUIDE.md](USER_GUIDE.md) ข้อ 7
 
 ---
 
@@ -179,7 +194,7 @@ docker compose exec -T db pg_restore -U postgres -d postgres --clean --if-exists
 |---|---|
 | เปิดโดเมนไม่ได้ / SSL error | DNS ยังไม่ชี้มาเครื่องนี้ หรือพอร์ต 80/443 ถูกปิด ดู `docker compose ... logs caddy` |
 | หน้าเว็บบอกเชื่อมต่อไม่ได้ แต่ `curl` ได้ | ค่า `RECEIPT_ALLOWED_ORIGIN` ไม่ตรงกับโดเมนหน้าเว็บ (ต้องมี `https://` และไม่มี `/` ท้าย) |
-| ใส่ URL Supabase แล้วกลับเป็นค่าเดิม | ยังไม่ได้แก้ `cleanSupabaseUrl` (ดูข้อ 5) |
+| ใส่ URL Supabase แล้วกลับเป็นค่าเดิม | หน้าเว็บยังเป็นเวอร์ชันเก่า ให้ deploy ล่าสุดแล้วกด Ctrl+F5 หรือ URL ไม่ได้ขึ้นต้นด้วย `https://` |
 | `Lock Timeout` ตอนออกใบเสร็จ | มีคำขออื่นทำงานนานเกิน 30 วินาที ลองใหม่ ถ้าเกิดบ่อยดู log ของ receipt-api |
 | อีเมลไม่ส่ง | ตรวจ `SMTP_*` ใน `.env` และดู log ของ receipt-api ถ้าใช้ Gmail ต้องใช้ App Password |
 | `receipt-api` รีสตาร์ทวนซ้ำ | ฐานข้อมูลยังไม่พร้อม หรือ `POSTGRES_PASSWORD` ใน `.env` ถูกแก้หลังติดตั้ง |
