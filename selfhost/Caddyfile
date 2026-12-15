@@ -1,4 +1,5 @@
-{$DOMAIN} {
+# ปกติเป็นชื่อโดเมน (Caddy ขอใบรับรองเอง) ถ้าอยู่หลัง reverse proxy เป็น :80 (HTTP อย่างเดียว)
+{$CADDY_SITE_ADDRESS} {
 	encode gzip
 
 	# แทน Google Apps Script (API ข้อมูล + ส่งอีเมล)
@@ -6,8 +7,21 @@
 		reverse_proxy receipt-api:8080
 	}
 
-	# Supabase ผ่าน API gateway (REST, Auth, Realtime/WebSocket, Storage, Studio)
-	handle {
+	# Supabase เฉพาะ API ที่หน้าเว็บใช้ (Studio ไม่ออกโดเมน)
+	@supabase path /rest/v1/* /auth/v1/* /realtime/v1/* /storage/v1/* /functions/v1/*
+	handle @supabase {
 		reverse_proxy api-gw:8000
 	}
+
+	# หน้าเว็บใบเสร็จ (สร้างโดย setup.sh)
+	handle {
+		root * /srv/web
+		header Cache-Control no-cache
+		file_server
+	}
+}
+
+# Supabase Studio: docker-compose เปิดพอร์ตนี้ที่ 127.0.0.1 เท่านั้น เข้าผ่าน SSH tunnel
+http://:8081 {
+	reverse_proxy api-gw:8000
 }

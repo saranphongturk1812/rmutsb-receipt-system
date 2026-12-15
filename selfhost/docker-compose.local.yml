@@ -8,8 +8,6 @@ services:
   caddy:
     ports:
       - "127.0.0.1:8080:8080"
-    volumes:
-      - ./web:/srv/web:ro
 
 volumes:
   db-data:

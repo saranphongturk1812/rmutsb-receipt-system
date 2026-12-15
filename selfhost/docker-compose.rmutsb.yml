@@ -1,9 +1,11 @@
 # ส่วนเสริมของระบบใบเสร็จ RMUTSB ใช้ร่วมกับ docker-compose.yml ทางการของ Supabase:
 #   docker compose -f docker-compose.yml -f docker-compose.rmutsb.yml up -d --build
 #
-#   https://DOMAIN/           -> Supabase (REST, Auth, Realtime, Storage, Studio) ผ่าน API gateway
+#   https://DOMAIN/           -> หน้าเว็บใบเสร็จ
+#   https://DOMAIN/rest/v1 ฯลฯ -> Supabase (REST, Auth, Realtime, Storage) ผ่าน API gateway
 #   https://DOMAIN/gas        -> receipt-api (แทน Google Apps Script: API ข้อมูล)
 #   https://DOMAIN/gas/mail   -> receipt-api (แทน Apps Script ส่งอีเมล ผ่าน SMTP)
+#   http://127.0.0.1:8081     -> Supabase Studio (เฉพาะในเซิร์ฟเวอร์ หรือผ่าน SSH tunnel)
 services:
   # เข้าถึงผ่าน Caddy เท่านั้น ไม่เปิดพอร์ต gateway (8000) และ Postgres (5432/6543) ออกนอกเครื่อง
   api-gw:
@@ -32,12 +34,14 @@ services:
     container_name: rmutsb-caddy
     restart: unless-stopped
     ports:
-      - "${BIND_ADDR:-0.0.0.0}:80:80"
-      - "${BIND_ADDR:-0.0.0.0}:443:443"
+      - "${BIND_ADDR:-0.0.0.0}:${HTTP_PORT:-80}:80"
+      - "${BIND_ADDR:-0.0.0.0}:${HTTPS_PORT:-443}:443"
+      - "127.0.0.1:8081:8081"
     environment:
-      DOMAIN: ${DOMAIN}
+      CADDY_SITE_ADDRESS: ${CADDY_SITE_ADDRESS:-${DOMAIN}}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./web:/srv/web:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
