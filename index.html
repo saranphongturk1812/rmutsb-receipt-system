@@ -7200,8 +7200,14 @@ ${loginUrl}
             timestamp: new Date().toISOString()
           };
 
-          if (isServerAuth && webhookUrl.startsWith(serverAuthConfig.api + "/")) {
-            await callServerApi(payload, webhookUrl.slice(serverAuthConfig.api.length));
+          // เมื่อใช้ self-host ให้ส่งผ่าน API ของที่อยู่ที่เปิดอยู่เสมอ แม้ URL ที่บันทึกไว้จะเป็นโดเมน/IP/พอร์ตอื่น
+          // (กันกรณีเปิดจากเครือข่ายอื่นแล้วเรียกตรงไปที่อื่นแบบ no-cors ซึ่งไม่ผ่านการตรวจสิทธิ์และไม่รู้ผลจริง)
+          const mailPath = isServerAuth ? (() => {
+            if (webhookUrl.startsWith(serverAuthConfig.api + "/")) return webhookUrl.slice(serverAuthConfig.api.length);
+            try { const m = new URL(webhookUrl).pathname.match(/\/mail\/?$/); return m ? "/mail" : null; } catch (e) { return null; }
+          })() : null;
+          if (mailPath) {
+            await callServerApi(payload, mailPath);
             logEntry.status = "success";
             logEntry.provider = "webhook";
           } else try {
