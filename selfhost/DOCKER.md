@@ -10,17 +10,17 @@
 | แบบ | คำสั่ง | เปิดเว็บที่ | พอร์ตที่ต้องว่าง |
 |---|---|---|---|
 | ทดลองบนเครื่องตัวเอง | `DOMAIN=localhost bash setup.sh` | `http://localhost:8080` | 80, 443, 8080, 8081 |
-| เซิร์ฟเวอร์จริง หลัง Nginx Proxy Manager | `PROXY=1 DOMAIN=slip-regis.rmutsb.ac.th bash setup.sh` | `https://slip-regis.rmutsb.ac.th` | 8090, 8443, 8081 |
+| เซิร์ฟเวอร์จริง หลัง Nginx Proxy Manager | `PROXY=1 DOMAIN=slip-regis.rmutsb.ac.th bash setup.sh` | `https://slip-regis.rmutsb.ac.th` | 8100, 8443, 8081 |
 | เซิร์ฟเวอร์จริง ไม่มี proxy | `DOMAIN=slip-regis.rmutsb.ac.th bash setup.sh` | `https://slip-regis.rmutsb.ac.th` | 80, 443, 8081 |
 
 ตรวจว่าพอร์ตว่าง (ไม่มีผลลัพธ์แปลว่าว่าง):
 ```bash
-ss -tln | grep -E ':(80|443|8080|8081|8090|8443)\s'
+ss -tln | grep -E ':(80|443|8080|8081|8100|8443)\s'
 ```
 
 ครั้งแรกใช้เวลาประมาณ 5–15 นาที สคริปต์จะสร้างโฟลเดอร์ `stack/` ซึ่งมีรหัสผ่านของระบบใน `stack/.env` ห้าม commit
 
-> แบบหลัง proxy: พอร์ต 8090 เป็น HTTP ไม่เข้ารหัส ให้ firewall ของเครือข่ายอนุญาตเฉพาะ IP ของเครื่อง proxy (`ufw` กันพอร์ตที่ Docker เปิดไม่ได้)
+> แบบหลัง proxy: พอร์ต 8100 เป็น HTTP ไม่เข้ารหัส ให้ firewall ของเครือข่ายอนุญาตเฉพาะ IP ของเครื่อง proxy (`ufw` กันพอร์ตที่ Docker เปิดไม่ได้)
 
 ## 2. ล็อกอินครั้งแรก
 
@@ -46,7 +46,7 @@ ss -tln | grep -E ':(80|443|8080|8081|8090|8443)\s'
 ทดสอบว่าระบบตอบ (เปลี่ยนที่อยู่ให้ตรงกับแบบที่ใช้):
 ```bash
 curl http://localhost/gas?action=ping                         # ทดลองบนเครื่องตัวเอง
-curl http://127.0.0.1:8090/gas?action=ping                    # หลัง proxy ทดสอบในเซิร์ฟเวอร์
+curl http://127.0.0.1:8100/gas?action=ping                    # หลัง proxy ทดสอบในเซิร์ฟเวอร์
 curl https://slip-regis.rmutsb.ac.th/gas?action=ping          # ผ่านโดเมนจริง
 ```
 ต้องได้ `"status":"success"`

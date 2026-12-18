@@ -3,7 +3,7 @@
 # ใช้จริง:              DOMAIN=db.example.ac.th ./setup.sh
 # ทดลองบนเครื่องตัวเอง:  DOMAIN=localhost ./setup.sh
 # หลัง reverse proxy:    PROXY=1 DOMAIN=db.example.ac.th ./setup.sh
-#   (เปิด HTTP พอร์ต 8090 ให้ proxy ส่งเข้ามา เปลี่ยนได้ด้วย PROXY_PORT)
+#   (เปิด HTTP พอร์ต 8100 ให้ proxy ส่งเข้ามา เปลี่ยนได้ด้วย PROXY_PORT)
 set -euo pipefail
 
 DOMAIN="${DOMAIN:?กรุณาระบุ DOMAIN เช่น DOMAIN=db.example.ac.th ./setup.sh}"
@@ -50,7 +50,7 @@ grep -q '^INITIAL_ADMIN_PASSWORD=' .env || set_env INITIAL_ADMIN_PASSWORD "$(nod
 # โหมดหลัง reverse proxy: บันทึกลง .env เพื่อให้รันซ้ำหรือสั่ง docker compose เองแล้วยังอยู่โหมดเดิม
 if [ "${PROXY:-}" = 1 ]; then
   set_env CADDY_SITE_ADDRESS :80
-  set_env HTTP_PORT "${PROXY_PORT:-8090}"
+  set_env HTTP_PORT "${PROXY_PORT:-8100}"
   set_env HTTPS_PORT 8443   # Caddy ไม่ใช้ HTTPS ในโหมดนี้ เลี่ยงการยึดพอร์ต 443
 fi
 

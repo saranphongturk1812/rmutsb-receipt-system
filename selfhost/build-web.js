@@ -39,6 +39,12 @@ for (const file of ["index.html", "hub.html", "supabase-config.js"]) {
     if (!text.includes(off)) throw new Error("ไม่พบ DEFAULT_AUTH_API ใน supabase-config.js");
     text = text.replace(off, `const DEFAULT_AUTH_API = "${apiUrl}/gas";`);
   }
+  // หน้าเว็บกับ API อยู่ที่อยู่เดียวกัน: ใช้ที่อยู่ที่ผู้ใช้เปิดอยู่ จึงเข้าได้ทั้งผ่านโดเมนและผ่าน IP
+  if (apiUrl === webUrl && file !== "hub.html") {
+    text = text
+      .split(`"${apiUrl}/gas"`).join('(window.location.origin + "/gas")')
+      .split(`"${apiUrl}"`).join("window.location.origin");
+  }
   fs.writeFileSync(path.join(out, file), text);
 }
 // แบบฟอร์มที่หน้าเว็บให้ดาวน์โหลด

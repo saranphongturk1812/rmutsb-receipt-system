@@ -81,7 +81,7 @@ DOMAIN=slip-regis.rmutsb.ac.th ./setup.sh
 ```bash
 PROXY=1 DOMAIN=slip-regis.rmutsb.ac.th ./setup.sh
 ```
-เครื่องนี้จะเปิด HTTP ที่พอร์ต **8090** ส่วนใบรับรอง HTTPS อยู่ที่ Nginx Proxy Manager DNS จึงต้องชี้ไปเครื่อง proxy และเปิดพอร์ต 80/443 ที่เครื่องนั้นแทน
+เครื่องนี้จะเปิด HTTP ที่พอร์ต **8100** ส่วนใบรับรอง HTTPS อยู่ที่ Nginx Proxy Manager DNS จึงต้องชี้ไปเครื่อง proxy และเปิดพอร์ต 80/443 ที่เครื่องนั้นแทน
 
 **Proxy Hosts → Add**
 
@@ -90,7 +90,7 @@ PROXY=1 DOMAIN=slip-regis.rmutsb.ac.th ./setup.sh
 | Domain Names | `slip-regis.rmutsb.ac.th` |
 | Scheme | `http` |
 | Forward Hostname / IP | IP ภายในของเครื่องนี้ |
-| Forward Port | `8090` |
+| Forward Port | `8100` |
 | Websockets Support | เปิด (ไม่เปิด Realtime จะไม่ทำงาน) |
 | Cache Assets | ปิด |
 | SSL | Request a new SSL Certificate และเปิด Force SSL |
@@ -101,7 +101,7 @@ client_max_body_size 20m;
 proxy_read_timeout 300s;
 ```
 
-- พอร์ต 8090 เป็น HTTP ไม่เข้ารหัส ห้ามเปิดออกอินเทอร์เน็ต ถ้าเครื่องมี IP สาธารณะด้วย ให้เพิ่ม `BIND_ADDR=<IP ภายใน>` ใน `stack/.env` แล้วรัน `setup.sh` ซ้ำ (`ufw` กันพอร์ตที่ Docker เปิดไม่ได้)
+- พอร์ต 8100 เป็น HTTP ไม่เข้ารหัส ห้ามเปิดออกอินเทอร์เน็ต ถ้าเครื่องมี IP สาธารณะด้วย ให้เพิ่ม `BIND_ADDR=<IP ภายใน>` ใน `stack/.env` แล้วรัน `setup.sh` ซ้ำ (`ufw` กันพอร์ตที่ Docker เปิดไม่ได้)
 - ถ้าจะจำกัดผู้ใช้ด้วย **Access List** ให้ใช้กฎ IP เท่านั้น การตั้ง username/password จะทำให้หน้าเว็บใบเสร็จเชื่อมต่อไม่ได้
 - กลับไปให้เครื่องนี้ขอใบรับรองเอง: ลบบรรทัด `CADDY_SITE_ADDRESS`, `HTTP_PORT`, `HTTPS_PORT` ใน `stack/.env` แล้วรัน `setup.sh` ใหม่
 
