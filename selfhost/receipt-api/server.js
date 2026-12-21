@@ -426,7 +426,15 @@ http
         const session = await auth.requireSession(pool, req);
         if (payload.action === "saveAppState") {
           // ตรวจเซสชันซ้ำหลังได้ lock เผื่อสิทธิ์เพิ่งเปลี่ยนระหว่างรอ
-          return send(res, 200, await withLock(async (c) => auth.saveAppState(c, await auth.requireSession(c, req), payload)));
+          const saveInfo = `user=${session.user_id} role=${session.role} bytes=${raw.length} books=${(payload.data && payload.data.books || []).length} receipts=${(payload.data && payload.data.receipts || []).length} ip=${req.headers["x-forwarded-for"] || req.socket.remoteAddress}`;
+          try {
+            const out = await withLock(async (c) => auth.saveAppState(c, await auth.requireSession(c, req), payload));
+            console.log(`[save] สำเร็จ ${saveInfo}`);
+            return send(res, 200, out);
+          } catch (e) {
+            console.warn(`[save] ไม่สำเร็จ status=${e.status || e.code || 500} ${saveInfo} err=${e.message}`);
+            throw e;
+          }
         }
         if (path.endsWith("/mail") || (!payload.action && payload.to && payload.subject)) {
           if (session.role !== "admin") {
