@@ -433,9 +433,21 @@ http
             // ผู้ใช้ทั่วไปส่งได้เฉพาะแจ้งเตือนถึงตัวเอง
             const { data } = await auth.loadState(pool);
             const me = data.users.find((u) => u.user_id === session.user_id);
-            if (!me || !me.email || payload.to !== me.email) throw new auth.HttpError(403, "ส่งอีเมลได้เฉพาะที่อยู่ของตนเอง");
+            if (!me || !me.email || payload.to !== me.email) {
+              console.warn(`[mail] ปฏิเสธ 403 user=${session.user_id} role=${session.role} to=${payload.to} type=${payload.type || "-"} ip=${req.headers["x-forwarded-for"] || req.socket.remoteAddress}`);
+              throw new auth.HttpError(403, "ส่งอีเมลได้เฉพาะที่อยู่ของตนเอง");
+            }
           }
-          return send(res, 200, await handleMail(payload));
+          // ไม่ log เนื้อหาอีเมล เพราะอาจมีรหัสผ่านชั่วคราว
+          const mailInfo = `user=${session.user_id} role=${session.role} to=${payload.to} type=${payload.type || "-"} ip=${req.headers["x-forwarded-for"] || req.socket.remoteAddress}`;
+          try {
+            const result = await handleMail(payload);
+            console.log(`[mail] ${result.status} ${mailInfo}${result.status === "error" ? " msg=" + result.message : ""}`);
+            return send(res, 200, result);
+          } catch (e) {
+            console.error(`[mail] ส่งไม่สำเร็จ ${mailInfo} err=${e.message}`);
+            throw e;
+          }
         }
         auth.requireAdmin(session);
         return send(res, 200, await handlePost(payload));
