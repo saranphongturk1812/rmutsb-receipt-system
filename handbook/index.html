@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>คู่มือศึกษา: ระบบใบเสร็จ RMUTSB บน Supabase Self-host</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2937; --muted: #6b7280; --line: #e5e7eb;
+    --card: #f8fafc; --accent: #1d4ed8; --accent-soft: #dbeafe;
+    --warn: #b45309; --warn-bg: #fef3c7; --ok: #047857; --ok-bg: #d1fae5;
+    --bad: #b91c1c; --bad-bg: #fee2e2; --code-bg: #0f172a; --code-fg: #e2e8f0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b1220; --fg: #e5e7eb; --muted: #9ca3af; --line: #243049;
+      --card: #111a2e; --accent: #93c5fd; --accent-soft: #1e3a8a;
+      --warn: #fcd34d; --warn-bg: #3b2a05; --ok: #6ee7b7; --ok-bg: #053b2c;
+      --bad: #fca5a5; --bad-bg: #3b0d0d; --code-bg: #060b16; --code-fg: #e2e8f0;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 1rem; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.75 "Sarabun", "Noto Sans Thai", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .layout { display: flex; max-width: 1180px; margin: 0 auto; }
+  nav {
+    position: sticky; top: 0; align-self: flex-start; height: 100vh; overflow-y: auto;
+    width: 250px; flex: none; padding: 1.5rem 1rem; border-right: 1px solid var(--line); font-size: .92rem;
+  }
+  nav h2 { font-size: 1rem; margin: 0 0 .75rem; }
+  nav a { display: block; padding: .25rem .5rem; border-radius: 6px; color: var(--fg); text-decoration: none; }
+  nav a:hover { background: var(--accent-soft); }
+  main { flex: 1; min-width: 0; padding: 2rem 2rem 5rem; }
+  h1 { font-size: 1.9rem; line-height: 1.3; margin: 0 0 .5rem; }
+  h2 { font-size: 1.45rem; margin: 3rem 0 .75rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+  h3 { font-size: 1.12rem; margin: 1.75rem 0 .4rem; }
+  p, li { max-width: 78ch; }
+  .lead { color: var(--muted); font-size: 1.05rem; }
+  code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: .88em;
+         background: var(--card); border: 1px solid var(--line); padding: .05em .35em; border-radius: 4px; }
+  pre { background: var(--code-bg); color: var(--code-fg); padding: 1rem 1.1rem; border-radius: 8px; overflow-x: auto; line-height: 1.55; }
+  pre code { background: none; border: 0; padding: 0; color: inherit; font-size: .85rem; }
+  table { border-collapse: collapse; width: 100%; margin: .75rem 0 1.25rem; font-size: .93rem; }
+  th, td { border: 1px solid var(--line); padding: .5rem .7rem; text-align: left; vertical-align: top; }
+  th { background: var(--card); }
+  .box { border-radius: 8px; padding: .8rem 1rem; margin: 1rem 0; border: 1px solid; }
+  .box > :first-child { margin-top: 0; } .box > :last-child { margin-bottom: 0; }
+  .tip  { background: var(--accent-soft); border-color: var(--accent); }
+  .warn { background: var(--warn-bg); border-color: var(--warn); }
+  .ok   { background: var(--ok-bg); border-color: var(--ok); }
+  .bad  { background: var(--bad-bg); border-color: var(--bad); }
+  .box strong.t { display: block; margin-bottom: .2rem; }
+  .steps { counter-reset: s; list-style: none; padding: 0; }
+  .steps > li { counter-increment: s; position: relative; padding: .15rem 0 .6rem 2.6rem; }
+  .steps > li::before {
+    content: counter(s); position: absolute; left: 0; top: .1rem; width: 1.9rem; height: 1.9rem; border-radius: 50%;
+    background: var(--accent); color: var(--bg); display: grid; place-items: center; font-weight: 700; font-size: .9rem;
+  }
+  figure { margin: 1.25rem 0; } figcaption { color: var(--muted); font-size: .88rem; text-align: center; margin-top: .4rem; }
+  svg { max-width: 100%; height: auto; }
+  svg text { font-family: inherit; fill: var(--fg); }
+  .node { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+  .node.hot { fill: var(--accent-soft); stroke: var(--accent); }
+  .node.db { fill: var(--ok-bg); stroke: var(--ok); }
+  .edge { stroke: var(--muted); stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+  .small { font-size: 12px; fill: var(--muted); }
+  details { border: 1px solid var(--line); border-radius: 8px; padding: .5rem 1rem; margin: .75rem 0; background: var(--card); }
+  summary { cursor: pointer; font-weight: 600; }
+  @media (max-width: 860px) {
+    .layout { display: block; } nav { position: static; height: auto; width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+    main { padding: 1.25rem; }
+  }
+  @media print { nav { display: none; } main { padding: 0; } pre { white-space: pre-wrap; } }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav aria-label="สารบัญ">
+  <h2>สารบัญ</h2>
+  <a href="#s0">0. เริ่มจากตรงไหนดี</a>
+  <a href="#s1">1. ภาพรวม: ระบบนี้คืออะไร</a>
+  <a href="#s2">2. สถาปัตยกรรม</a>
+  <a href="#s3">3. ชิ้นส่วนแต่ละตัวทำอะไร</a>
+  <a href="#s4">4. ตามดูการทำงานทีละเหตุการณ์</a>
+  <a href="#s5">5. ข้อมูลและความปลอดภัย</a>
+  <a href="#s6">6. ไฟล์ในโปรเจกต์ (แผนที่)</a>
+  <a href="#s7">7. setup.sh ทำอะไรบ้าง</a>
+  <a href="#s8">8. กับดักที่ต้องรู้</a>
+  <a href="#s9">9. คำสั่งที่ใช้บ่อย</a>
+  <a href="#s10">10. แก้ปัญหา: คิดทีละชั้น</a>
+  <a href="#s11">11. กรณีจริงที่เจอในโปรเจกต์</a>
+  <a href="#s12">12. เส้นทางการเรียนรู้ และคำศัพท์</a>
+</nav>
+
+<main>
+<h1>คู่มือศึกษา: ระบบใบเสร็จ RMUTSB บน Supabase Self-host</h1>
+<p class="lead">เอกสารนี้เขียนให้คนที่ "ใช้ระบบได้ แต่ยังไม่เห็นภาพว่าข้างหลังมันทำงานอย่างไร" อ่านจบแล้วควรตอบได้ว่า คำขอหนึ่งครั้งวิ่งผ่านอะไรบ้าง ข้อมูลอยู่ที่ไหน และเมื่อมีอะไรพัง ต้องเริ่มดูที่ชั้นไหน</p>
+
+<div class="box tip"><strong class="t">เอกสารอื่นในโปรเจกต์</strong>
+คู่มือนี้อธิบาย "ทำไมและทำงานอย่างไร" ส่วนขั้นตอนลงมือทำอยู่ที่ <code>selfhost/INSTALL.md</code> (ติดตั้ง), <code>selfhost/DOCKER.md</code> (คำสั่ง Docker) และ <code>selfhost/USER_GUIDE.md</code> (ใช้งานประจำวัน สำรอง/กู้คืน)</div>
+
+<!-- ======================================================= -->
+<h2 id="s0">0. เริ่มจากตรงไหนดี</h2>
+<p>ถ้ามีเวลาจำกัด อ่านตามลำดับนี้</p>
+<ol>
+  <li><a href="#s2">หัวข้อ 2</a> ดูภาพสถาปัตยกรรมหนึ่งรูป แล้วจำเส้นทาง <em>เบราว์เซอร์ → NPM → Caddy → (receipt-api | Supabase | ไฟล์เว็บ)</em></li>
+  <li><a href="#s4">หัวข้อ 4</a> ตามดูเหตุการณ์จริง 5 แบบ (เปิดเว็บ, ล็อกอิน, บันทึก, อ่านข้อมูลสด, ส่งอีเมล)</li>
+  <li><a href="#s10">หัวข้อ 10</a> วิธีแยกว่าปัญหาอยู่ชั้นไหน ซึ่งเป็นทักษะที่ใช้บ่อยที่สุด</li>
+</ol>
+<p>ที่เหลือเปิดอ่านเมื่อต้องใช้ ศัพท์ที่ไม่คุ้นดูที่ <a href="#s12">หัวข้อ 12</a></p>
+
+<!-- ======================================================= -->
+<h2 id="s1">1. ภาพรวม: ระบบนี้คืออะไร</h2>
+<p><strong>หน้าที่ของระบบ:</strong> ออกใบเสร็จรับเงิน เก็บเล่ม/เลขที่ใบเสร็จ จัดการผู้ใช้ และส่งอีเมลแจ้งรหัสผ่าน ใช้งานผ่านเว็บเพจหน้าเดียว (<code>index.html</code>)</p>
+
+<h3>ทำไมต้อง "self-host"</h3>
+<p>เดิมระบบพึ่งบริการภายนอก 2 อย่าง คือ <strong>Google Sheet + Apps Script</strong> (เก็บใบเสร็จ ส่งอีเมล) และ <strong>Supabase Cloud</strong> (ฐานข้อมูลกลางกับล็อกอิน) การย้ายมา self-host คือการเอาทั้งหมดนั้นมารันบนเซิร์ฟเวอร์ของมหาวิทยาลัยเอง ข้อมูลจึงไม่ออกนอกเครือข่าย และเราคุมสิทธิ์ได้เองทั้งหมด</p>
+
+<table>
+<tr><th></th><th>เดิม</th><th>ตอนนี้ (self-host)</th></tr>
+<tr><td>เก็บข้อมูล</td><td>Google Sheet / Supabase Cloud</td><td>Postgres ในเซิร์ฟเวอร์ของเรา</td></tr>
+<tr><td>API ข้อมูลและส่งอีเมล</td><td>Google Apps Script</td><td><code>receipt-api</code> (Node.js เขียนเอง)</td></tr>
+<tr><td>ตรวจรหัสผ่าน</td><td>เทียบในเบราว์เซอร์</td><td>ตรวจที่เซิร์ฟเวอร์ รหัสเก็บเป็น hash</td></tr>
+<tr><td>หน้าเว็บ</td><td>GitHub Pages</td><td>Caddy เสิร์ฟไฟล์ที่ <code>setup.sh</code> สร้าง</td></tr>
+</table>
+
+<div class="box tip"><strong class="t">Supabase คืออะไร (ภาษาคน)</strong>
+Supabase ไม่ใช่โปรแกรมตัวเดียว แต่เป็น "ชุดของบริการที่ประกอบกัน" รอบฐานข้อมูล Postgres: ตัวทำ REST API อัตโนมัติ (PostgREST), ตัวส่งข้อมูลสด (Realtime), ตัวจัดการล็อกอิน (Auth), ที่เก็บไฟล์ (Storage), หน้าจัดการ (Studio) และประตูหน้าบ้าน (gateway) เมื่อ "self-host" คือรันทุกชิ้นนี้เป็น Docker container บนเครื่องเราเอง ไฟล์ <code>docker-compose.yml</code> ทางการของ Supabase เป็นตัวกำหนดว่ามีกี่ชิ้น</div>
+
+<!-- ======================================================= -->
+<h2 id="s2">2. สถาปัตยกรรม</h2>
+
+<figure>
+<svg viewBox="0 0 900 560" role="img" aria-label="แผนภาพสถาปัตยกรรมระบบ">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="currentColor" style="color:var(--muted)"/>
+    </marker>
+  </defs>
+  <!-- ผู้ใช้ -->
+  <rect class="node" x="20" y="20" width="170" height="56" rx="10"/>
+  <text x="105" y="44" text-anchor="middle" font-size="15" font-weight="700">เบราว์เซอร์ผู้ใช้</text>
+  <text x="105" y="63" text-anchor="middle" class="small">index.html + supabase-js</text>
+  <!-- NPM -->
+  <rect class="node" x="270" y="20" width="200" height="56" rx="10"/>
+  <text x="370" y="44" text-anchor="middle" font-size="15" font-weight="700">Nginx Proxy Manager</text>
+  <text x="370" y="63" text-anchor="middle" class="small">คนละเครื่อง · SSL / โดเมน</text>
+  <path class="edge" d="M190 48H268"/>
+  <text x="229" y="40" text-anchor="middle" class="small">HTTPS</text>
+  <!-- Caddy -->
+  <rect class="node hot" x="270" y="130" width="200" height="56" rx="10"/>
+  <text x="370" y="154" text-anchor="middle" font-size="15" font-weight="700">rmutsb-caddy</text>
+  <text x="370" y="173" text-anchor="middle" class="small">พอร์ต 8100 (HTTP) · แยกเส้นทาง</text>
+  <path class="edge" d="M370 76V128"/>
+  <text x="378" y="108" class="small">HTTP :8100</text>
+
+  <!-- 3 ทาง -->
+  <rect class="node" x="20" y="270" width="190" height="64" rx="10"/>
+  <text x="115" y="296" text-anchor="middle" font-size="14" font-weight="700">ไฟล์หน้าเว็บ</text>
+  <text x="115" y="315" text-anchor="middle" class="small">/srv/web (สร้างโดย setup.sh)</text>
+
+  <rect class="node hot" x="270" y="270" width="200" height="64" rx="10"/>
+  <text x="370" y="296" text-anchor="middle" font-size="14" font-weight="700">rmutsb-receipt-api</text>
+  <text x="370" y="315" text-anchor="middle" class="small">Node.js :8080 · ล็อกอิน/บันทึก/อีเมล</text>
+
+  <rect class="node" x="580" y="270" width="220" height="64" rx="10"/>
+  <text x="690" y="296" text-anchor="middle" font-size="14" font-weight="700">API gateway (envoy)</text>
+  <text x="690" y="315" text-anchor="middle" class="small">:8000 · ส่งต่อไปบริการ Supabase</text>
+
+  <path class="edge" d="M330 186L150 268"/>
+  <text x="200" y="215" class="small">/ (หน้าเว็บ)</text>
+  <path class="edge" d="M370 186V268"/>
+  <text x="378" y="232" class="small">/gas*</text>
+  <path class="edge" d="M410 186L640 268"/>
+  <text x="560" y="214" class="small">/rest /auth /realtime /storage</text>
+
+  <!-- Supabase services -->
+  <rect class="node" x="580" y="390" width="220" height="64" rx="10"/>
+  <text x="690" y="413" text-anchor="middle" font-size="13" font-weight="700">supabase-rest · realtime</text>
+  <text x="690" y="432" text-anchor="middle" font-size="13" font-weight="700">auth · storage</text>
+  <path class="edge" d="M690 334V388"/>
+
+  <!-- DB -->
+  <rect class="node db" x="300" y="480" width="300" height="60" rx="10"/>
+  <text x="450" y="506" text-anchor="middle" font-size="15" font-weight="700">supabase-db (Postgres)</text>
+  <text x="450" y="525" text-anchor="middle" class="small">public.app_state · gas.credentials</text>
+  <path class="edge" d="M370 334V400Q370 460 400 478"/>
+  <text x="300" y="440" class="small">อ่าน/เขียนตรง</text>
+  <path class="edge" d="M690 454V470Q690 510 602 510"/>
+
+  <!-- SMTP -->
+  <rect class="node" x="20" y="400" width="190" height="56" rx="10"/>
+  <text x="115" y="424" text-anchor="middle" font-size="14" font-weight="700">เซิร์ฟเวอร์อีเมล (SMTP)</text>
+  <text x="115" y="443" text-anchor="middle" class="small">นอกระบบ · ต้องตั้งค่าเอง</text>
+  <path class="edge" d="M345 334L210 410"/>
+  <text x="250" y="378" class="small">ส่งอีเมล</text>
+</svg>
+<figcaption>เส้นทางของคำขอ: ผู้ใช้ทุกคนเข้าทางโดเมนเดียว Caddy เป็นผู้แยกว่าจะส่งต่อไปที่ใด</figcaption>
+</figure>
+
+<h3>กฎข้อเดียวที่ทำให้เข้าใจทั้งระบบ</h3>
+<div class="box ok"><strong class="t">การเขียนข้อมูลทั้งหมดต้องผ่าน receipt-api เท่านั้น</strong>
+เบราว์เซอร์ <em>อ่าน</em> ข้อมูลจาก Supabase ได้โดยตรง (ถ้าล็อกอินแล้ว) แต่ <em>เขียน</em> ไม่ได้เลย ฐานข้อมูลถูกล็อกไว้ด้วย <code>supabase/secure.sql</code> ทุกการแก้ไขต้องไปที่ <code>/gas</code> เพื่อให้ receipt-api ตรวจสิทธิ์และตรวจเลขซ้ำก่อนเขียน</div>
+
+<!-- ======================================================= -->
+<h2 id="s3">3. ชิ้นส่วนแต่ละตัวทำอะไร</h2>
+
+<h3>3.1 Container ที่รันอยู่</h3>
+<table>
+<tr><th>Container</th><th>หน้าที่</th><th>เราแก้เองไหม</th></tr>
+<tr><td><code>rmutsb-caddy</code></td><td>รับคำขอ HTTP แล้วแยกเส้นทาง (ดู <code>selfhost/Caddyfile</code>) และเสิร์ฟไฟล์หน้าเว็บ</td><td>ใช่</td></tr>
+<tr><td><code>rmutsb-receipt-api</code></td><td>ล็อกอิน ตรวจสิทธิ์ บันทึกข้อมูล ส่งอีเมล ส่งออก CSV</td><td>ใช่ (เขียนเอง)</td></tr>
+<tr><td><code>supabase-db</code></td><td>Postgres เก็บข้อมูลทั้งหมด</td><td>ไม่</td></tr>
+<tr><td><code>supabase-envoy</code></td><td>gateway หน้าบ้านของ Supabase (ใน compose ชื่อ <code>api-gw</code>)</td><td>ไม่</td></tr>
+<tr><td><code>supabase-rest</code></td><td>แปลง HTTP เป็น SQL เพื่อให้เบราว์เซอร์อ่านตารางได้ (PostgREST)</td><td>ไม่</td></tr>
+<tr><td><code>realtime-dev.supabase-realtime</code></td><td>แจ้งเบราว์เซอร์ทันทีเมื่อข้อมูลเปลี่ยน (WebSocket)</td><td>ไม่</td></tr>
+<tr><td><code>supabase-auth</code>, <code>-storage</code>, <code>-meta</code>, <code>-studio</code>, <code>-pooler</code>, <code>-edge-functions</code>, <code>-imgproxy</code></td><td>บริการอื่นของ Supabase ระบบใบเสร็จใช้น้อยมาก (การล็อกอินจริงทำที่ receipt-api ไม่ใช่ supabase-auth)</td><td>ไม่</td></tr>
+</table>
+
+<h3>3.2 Nginx Proxy Manager (NPM) อยู่ที่ไหน และทำอะไร</h3>
+<p>NPM เป็นเครื่อง <strong>คนละเครื่อง</strong> กับเซิร์ฟเวอร์ระบบ ทำหน้าที่รับ HTTPS จากอินเทอร์เน็ต/เครือข่ายมหาวิทยาลัย ถือใบรับรอง SSL ของโดเมน แล้วส่งต่อเป็น HTTP ธรรมดามายังพอร์ต <strong>8100</strong> ของเซิร์ฟเวอร์ระบบ ดังนั้น DNS ของโดเมนชี้ไป <em>เครื่อง NPM</em> ไม่ใช่เครื่องระบบ</p>
+<p>ค่าที่ต้องตรงกันใน NPM Proxy Host: โดเมน = โดเมนที่ผู้ใช้เปิด, Scheme <code>http</code>, Forward = IP เซิร์ฟเวอร์ระบบ พอร์ต <code>8100</code>, เปิด Websockets, และ Advanced มี <code>client_max_body_size 20m;</code> (เพราะการบันทึกส่งข้อมูลทั้งก้อน ปัจจุบันราว 2–3 MB)</p>
+
+<h3>3.3 receipt-api: สมองของระบบ</h3>
+<p>โค้ดอยู่ที่ <code>selfhost/receipt-api/</code> สองไฟล์หลัก</p>
+<ul>
+  <li><code>server.js</code> เซิร์ฟเวอร์ HTTP รับคำขอแล้วแยกตาม <code>action</code> (login, saveAppState, mail, exportCsv ฯลฯ) ตั้งใจให้หน้าตาเหมือน Apps Script เดิม เพื่อให้หน้าเว็บแทบไม่ต้องเปลี่ยน</li>
+  <li><code>auth.js</code> ล็อกอิน ออก token ตรวจสิทธิ์ รวมกฎ "ใครบันทึกอะไรได้" และตรวจเลขใบเสร็จซ้ำ</li>
+</ul>
+
+<!-- ======================================================= -->
+<h2 id="s4">4. ตามดูการทำงานทีละเหตุการณ์</h2>
+
+<h3>4.1 เปิดหน้าเว็บ</h3>
+<ol class="steps">
+  <li>ผู้ใช้เปิด <code>https://โดเมน/</code> → NPM ถอด SSL แล้วส่ง HTTP ไปพอร์ต 8100</li>
+  <li>Caddy เห็นว่าไม่ใช่ <code>/gas</code> หรือ <code>/rest</code> ฯลฯ จึงส่งไฟล์จาก <code>/srv/web</code> (มี <code>Cache-Control: no-cache</code>)</li>
+  <li>หน้าเว็บคำนวณที่อยู่ API จาก <code>window.location.origin</code> จึงเรียกกลับมาที่โดเมนเดียวกันเสมอ (ไม่ฝังโดเมนตายตัว)</li>
+</ol>
+
+<h3>4.2 ล็อกอิน</h3>
+<ol class="steps">
+  <li>เบราว์เซอร์ส่ง <code>POST /gas</code> พร้อม <code>{action:"login", username, password}</code></li>
+  <li>receipt-api หา user ใน <code>gas.credentials</code> แล้วเทียบรหัสกับ hash (scrypt) ถ้าผิดเกิน 10 ครั้ง ล็อกบัญชี 5 นาที</li>
+  <li>ถ้าถูก ออก <strong>token</strong> (JWT อายุ 12 ชั่วโมง) ลงนามด้วย <code>JWT_SECRET</code> ซึ่งเป็นความลับตัวเดียวกับที่ Supabase ใช้ จึงนำ token นี้ไปอ่านฐานข้อมูลผ่าน Supabase ได้ด้วย</li>
+  <li>ถ้าเป็นรหัสชั่วคราว (<code>must_change</code>) ระบบบังคับตั้งรหัสใหม่ก่อน แล้วจึงให้ token</li>
+</ol>
+
+<h3>4.3 บันทึกข้อมูล (เหตุการณ์ที่ซับซ้อนที่สุด)</h3>
+<p>หน้าเว็บเก็บข้อมูลทั้งระบบเป็นก้อน JSON เดียว (<code>appState</code>: users, books, receipts, ตั้งค่า…) ทุกครั้งที่บันทึกจึงส่ง <strong>ทั้งก้อน</strong> ไปที่ <code>POST /gas {action:"saveAppState"}</code> ฟังก์ชันฝั่งหน้าเว็บคือ <code>persistAppState</code> → <code>persistAppStateToServer</code> ใน <code>index.html</code></p>
+<p>ฝั่งเซิร์ฟเวอร์ (<code>saveAppState</code> ใน <code>auth.js</code>) แยกตามบทบาท</p>
+<table>
+<tr><th></th><th>แอดมิน</th><th>ผู้ใช้ทั่วไป (ออกใบเสร็จ)</th></tr>
+<tr><td>ที่ได้รับ</td><td>เขียนทับทั้งก้อน</td><td>เซิร์ฟเวอร์เริ่มจากข้อมูลล่าสุดของตัวเอง แล้วรับเฉพาะ: ใบเสร็จใหม่, การยกเลิกใบเสร็จ, ข้อมูลส่วนตัวของตัวเอง</td></tr>
+<tr><td>ป้องกันชนกัน</td><td>ต้องส่ง <code>base_updated_at</code> ให้ตรงกับของเซิร์ฟเวอร์ ไม่ตรงได้ <strong>409</strong></td><td>ตรวจว่าเล่มยังเปิดและเลขที่ยังไม่ถูกใช้</td></tr>
+<tr><td>ตรวจเลขซ้ำ</td><td colspan="2">เลขใบเสร็จ (เล่ม+เลขที่) ซ้ำ → 409 "ถูกออกไปแล้วจากเครื่องอื่น"</td></tr>
+</table>
+<div class="box tip"><strong class="t">ทำไมต้องมี 409</strong>
+คนสองคนเปิดระบบพร้อมกัน ต่างคนมี "สำเนา" ข้อมูลของตัวเอง ถ้าไม่ตรวจ คนที่บันทึกทีหลังจะเขียนทับงานของคนแรก (หรือออกเลขใบเสร็จซ้ำ) เมื่อเจอ 409 หน้าเว็บจะโหลดข้อมูลล่าสุดให้ แล้วให้กดบันทึกใหม่ นี่คือพฤติกรรมที่ตั้งใจ ไม่ใช่บั๊ก</div>
+<p>เมื่อผ่านทุกด่าน เซิร์ฟเวอร์เขียนลง <code>public.app_state</code> (แถว <code>id='main'</code>) พร้อม <code>updated_at</code> ใหม่ และตัด password ออกจากข้อมูลก่อนเสมอ (<code>stripSecrets</code>)</p>
+
+<h3>4.4 อ่านข้อมูลสดข้ามเครื่อง</h3>
+<p>เมื่อเครื่อง A บันทึก เครื่อง B ต้องเห็นผลโดยไม่ต้องรีเฟรช มี 2 กลไกทำงานคู่กัน</p>
+<ul>
+  <li><strong>Realtime (WebSocket)</strong> ผ่าน <code>/realtime/v1</code> Supabase ส่งสัญญาณเมื่อแถวเปลี่ยน (ถ้า NPM ไม่เปิด Websockets กลไกนี้จะไม่ทำงาน)</li>
+  <li><strong>Polling</strong> หน้าเว็บถามฐานข้อมูลทุก ~1.5 วินาทีว่า <code>updated_at</code> เปลี่ยนไหม เป็นตัวสำรองเมื่อ WebSocket หลุด และหยุดทำงานเมื่อแท็บถูกซ่อน</li>
+</ul>
+<p>การอ่านเหล่านี้ใช้ token จากการล็อกอินส่งไปที่ <code>/rest/v1</code> Postgres ตรวจด้วย Row Level Security (หัวข้อ 5) ว่า token ยังใช้ได้ไหม</p>
+
+<h3>4.5 ส่งอีเมล (เช่น แจ้งรหัสผ่านผู้ใช้ใหม่)</h3>
+<ol class="steps">
+  <li>แอดมินกด "ส่งรหัสผ่านทางอีเมล" หน้าเว็บสุ่มรหัสชั่วคราว เก็บใน <code>pendingPasswords</code> แล้วบันทึกสถานะ (4.3) เพื่อให้เซิร์ฟเวอร์ตั้ง hash ของรหัสนั้น</li>
+  <li>หน้าเว็บส่ง <code>POST /gas/mail</code> พร้อม <code>{to, subject, html, text}</code></li>
+  <li>receipt-api ตรวจ: แอดมินส่งถึงใครก็ได้ ผู้ใช้ทั่วไปส่งได้เฉพาะถึงอีเมลของตัวเอง (ไม่งั้น 403)</li>
+  <li>receipt-api ส่งผ่าน SMTP ด้วย nodemailer ตามค่า <code>SMTP_*</code> ใน <code>stack/.env</code></li>
+</ol>
+<div class="box warn"><strong class="t">อีเมลจะส่งไม่ได้จนกว่าจะตั้ง SMTP จริง</strong>
+ค่าที่ติดมากับ Supabase (<code>SMTP_HOST=supabase-mail</code>) เป็นค่าตัวอย่างที่ไม่มีเซิร์ฟเวอร์อยู่จริง ต้องแก้ใน <code>stack/.env</code> แล้วสั่ง <code>up -d</code> (ดูหัวข้อ 8)</div>
+
+<!-- ======================================================= -->
+<h2 id="s5">5. ข้อมูลและความปลอดภัย</h2>
+
+<h3>5.1 ข้อมูลอยู่ที่ไหน</h3>
+<table>
+<tr><th>ที่เก็บ</th><th>เก็บอะไร</th></tr>
+<tr><td><code>public.app_state</code> (แถว <code>main</code>)</td><td>ข้อมูลทั้งระบบเป็น JSON ก้อนเดียว: ผู้ใช้ เล่ม ใบเสร็จ ตั้งค่า log อีเมล (ปัจจุบันราว 2.7 MB)</td></tr>
+<tr><td><code>gas.credentials</code></td><td>hash ของรหัสผ่าน, บทบาท, สิทธิ์, จำนวนครั้งที่ผิด, <code>token_version</code> (แยก schema <code>gas</code> หน้าเว็บมองไม่เห็น)</td></tr>
+<tr><td>ดิสก์ของเซิร์ฟเวอร์</td><td><code>stack/volumes/db/data</code> คือไฟล์ฐานข้อมูลจริง</td></tr>
+<tr><td><code>stack/.env</code></td><td>รหัสผ่านและ secret ทั้งหมดของระบบ (ห้าม commit)</td></tr>
+</table>
+<div class="box bad"><strong class="t">ห้ามทำบนเครื่องที่มีข้อมูลจริง</strong>
+<code>docker compose down -v</code>, <code>docker volume prune</code>, หรือลบโฟลเดอร์ <code>stack/</code> จะทำให้ข้อมูลหาย รัน <code>down</code> เฉย ๆ ปลอดภัย (ข้อมูลอยู่บนดิสก์)</div>
+
+<h3>5.2 ทำไมเบราว์เซอร์เขียนฐานข้อมูลตรง ๆ ไม่ได้</h3>
+<p><code>schema.sql</code> สร้างตารางแบบเปิดสาธารณะ (เหมาะกับ Supabase Cloud เดิม) <code>secure.sql</code> รันต่อทันทีเพื่อ "ปิด" มัน</p>
+<ul>
+  <li>ถอนสิทธิ์ทั้งหมดของ <code>anon</code> และ <code>authenticated</code> บนตาราง จากนั้นให้เฉพาะ <code>select</code> บน <code>app_state</code></li>
+  <li>เปิด Row Level Security พร้อมนโยบาย: อ่านได้เฉพาะเมื่อ <code>receipt_session_ok()</code> เป็นจริง คือ token มี <code>receipt_uid</code> ที่บัญชียังใช้งาน, ไม่ต้องเปลี่ยนรหัส และ <code>token_version</code> ตรงกับในฐานข้อมูล</li>
+  <li><code>token_version</code> เพิ่มทุกครั้งที่เปลี่ยนรหัส/สิทธิ์ ผลคือ <strong>ระงับบัญชีแล้ว token เก่าใช้ไม่ได้ทันที</strong> ไม่ต้องรอหมดอายุ</li>
+  <li>ตาราง <code>profiles</code> ไม่เปิดให้หน้าเว็บเลย</li>
+</ul>
+<div class="box warn"><strong class="t">อย่ารัน schema.sql เดี่ยว ๆ</strong>
+ถ้ารันโดยไม่ตามด้วย <code>secure.sql</code> ตารางจะกลับไปเปิดอ่าน/เขียนได้ทุกคน <code>setup.sh</code> รันสองไฟล์ใน transaction เดียวกันให้แล้ว</div>
+
+<h3>5.3 ANON_KEY ฝังในหน้าเว็บ อันตรายไหม</h3>
+<p>ไม่ เพราะ key นี้มีสิทธิ์เท่าบทบาท <code>anon</code> ซึ่งถูกถอนสิทธิ์จนอ่านอะไรไม่ได้แล้ว อีกทั้ง receipt-api ตรวจ <code>iss = "receipt-api"</code> จึงไม่ยอมรับ ANON_KEY เป็น token ล็อกอิน</p>
+
+<!-- ======================================================= -->
+<h2 id="s6">6. ไฟล์ในโปรเจกต์ (แผนที่)</h2>
+<pre><code>rmutsb-receipt-system/
+├─ index.html              หน้าเว็บทั้งระบบ (ไฟล์เดียว ขนาดใหญ่) ตรรกะฝั่งผู้ใช้อยู่ที่นี่
+├─ hub.html                หน้ารวมทางเข้า
+├─ supabase-config.js      ค่าเริ่มต้นการเชื่อมต่อ (self-host จะถูกแทนที่ตอน build)
+├─ supabase/
+│   ├─ schema.sql          สร้างตาราง app_state, profiles
+│   └─ secure.sql          ปิดสิทธิ์สาธารณะ + ตาราง gas.credentials + ฟังก์ชันตรวจเซสชัน
+├─ handbook/index.html     คู่มือฉบับนี้
+└─ selfhost/
+    ├─ setup.sh            ตัวติดตั้ง/อัปเดตทั้งหมด (รันซ้ำได้)
+    ├─ build-web.js        ทำสำเนา index.html ให้ชี้เซิร์ฟเวอร์นี้ แล้วใส่ใน stack/web
+    ├─ Caddyfile           กติกาแยกเส้นทางของ Caddy
+    ├─ docker-compose.rmutsb.yml   ส่วนเสริมของเรา (receipt-api, caddy) ต่อกับ compose ทางการ
+    ├─ receipt-api/        โค้ด API (server.js, auth.js, reset-password.js)
+    ├─ export-cloud.js, import-export.js   ย้ายข้อมูลจาก Supabase Cloud
+    ├─ INSTALL.md · DOCKER.md · USER_GUIDE.md
+    └─ stack/              <strong>สร้างโดย setup.sh ไม่อยู่ใน Git</strong> (มี .env และข้อมูลจริง)</code></pre>
+
+<div class="box warn"><strong class="t">stack/ คือสำเนา ไม่ใช่ต้นฉบับ</strong>
+<code>setup.sh</code> คัดลอก <code>Caddyfile</code>, <code>docker-compose.rmutsb.yml</code> และ <code>receipt-api/</code> จาก <code>selfhost/</code> ไปไว้ใน <code>stack/</code> แล้ว Docker build จากสำเนานั้น ดังนั้น <strong>แก้ต้นฉบับใน selfhost/ เสมอ</strong> แล้วค่อยคัดลอกหรือรัน <code>setup.sh</code> ซ้ำ การแก้เฉพาะ <code>stack/receipt-api/</code> จะถูกเขียนทับในครั้งถัดไป</div>
+
+<!-- ======================================================= -->
+<h2 id="s7">7. setup.sh ทำอะไรบ้าง</h2>
+<p>เรียกด้วย <code>PROXY=1 DOMAIN=โดเมน bash setup.sh</code> (<code>PROXY=1</code> = อยู่หลัง NPM จึงเปิด HTTP พอร์ต 8100 และไม่ขอใบรับรองเอง) สคริปต์รันซ้ำได้ ไม่สร้าง secret ใหม่ถ้ามี <code>.env</code> แล้ว</p>
+<ol class="steps">
+  <li><strong>ดึงไฟล์ Docker ทางการของ Supabase</strong> มาไว้ใน <code>stack/</code> (ครั้งแรกเท่านั้น)</li>
+  <li><strong>สร้าง <code>.env</code></strong> ด้วย key และรหัสสุ่มทั้งหมด (<code>gen-keys.js</code>) พร้อมตั้ง URL ตามโดเมน (ครั้งแรกเท่านั้น)</li>
+  <li><strong>คัดลอกของเรา</strong> (Caddyfile, compose เสริม, receipt-api) เข้า <code>stack/</code></li>
+  <li><strong>build หน้าเว็บ</strong> ด้วย <code>build-web.js</code> เปลี่ยนที่อยู่ระบบเดิมให้ชี้เครื่องนี้ ตัดรหัสผ่านตัวอย่างออก ใส่ผลที่ <code>stack/web</code></li>
+  <li><strong><code>docker compose up -d --build</code></strong> เปิดทุก container</li>
+  <li><strong>รอ Postgres พร้อม</strong> แล้วรัน <code>schema.sql</code> + <code>secure.sql</code> ใน transaction เดียว</li>
+  <li><strong>รีสตาร์ท receipt-api</strong> เพื่อให้ย้ายรหัสผ่านตัวอักษรธรรมดาที่ค้างอยู่ไปเป็น hash</li>
+</ol>
+
+<!-- ======================================================= -->
+<h2 id="s8">8. กับดักที่ต้องรู้</h2>
+<table>
+<tr><th>กับดัก</th><th>ที่ถูกต้อง</th></tr>
+<tr><td>แก้ <code>.env</code> แล้ว <code>docker restart</code></td><td><code>restart</code> <strong>ไม่อ่านค่าใหม่</strong> ต้องรัน <code>docker compose … up -d</code> เพื่อสร้าง container ใหม่</td></tr>
+<tr><td>แก้โค้ด receipt-api แล้ว build</td><td>ต้องคัดลอกไปที่ <code>stack/receipt-api/</code> ก่อน (หัวข้อ 6) แล้ว <code>up -d --build --no-deps receipt-api</code> ถ้า build แล้วยังเป็นโค้ดเก่า ให้เช็คว่าไฟล์ในสำเนาใหม่จริง</td></tr>
+<tr><td>เปลี่ยนโดเมน</td><td>แก้ <code>DOMAIN</code>, <code>SITE_URL</code>, <code>SUPABASE_PUBLIC_URL</code>, <code>API_EXTERNAL_URL</code> ใน <code>.env</code> + แก้ Domain Names ใน NPM ให้ตรงกัน + ผู้ใช้ต้องล็อกอินใหม่ (localStorage ผูกกับโดเมน)</td></tr>
+<tr><td>ใช้ <code>http://IP:8100</code> ตรง ๆ</td><td>ใช้ทดสอบชั่วคราวได้ แต่ไม่เข้ารหัส รหัสผ่านตอนล็อกอินวิ่งเป็นข้อความธรรมดา</td></tr>
+<tr><td>ใช้ลิงก์หน้าเว็บเก่า (GitHub Pages)</td><td>ยังต่อ Supabase Cloud ข้อมูลจะแยกสองที่และเลขซ้ำ เลิกใช้</td></tr>
+<tr><td>หน้าเว็บไม่เปลี่ยนหลังแก้ <code>index.html</code></td><td>ต้อง build ใหม่ (<code>setup.sh</code> หรือ <code>build-web.js</code>) แล้วผู้ใช้กด Ctrl+F5</td></tr>
+</table>
+
+<!-- ======================================================= -->
+<h2 id="s9">9. คำสั่งที่ใช้บ่อย</h2>
+<p>รันในโฟลเดอร์ <code>selfhost/stack</code> ตั้งตัวย่อไว้ก่อนจะสั้นลงมาก</p>
+<pre><code>DC="docker compose -f docker-compose.yml -f docker-compose.rmutsb.yml"
+
+$DC ps                              # สถานะทุก container (ควรเป็น healthy)
+$DC up -d                           # สร้าง container ที่ค่าเปลี่ยน (หลังแก้ .env)
+$DC up -d --build --no-deps receipt-api   # build และเปลี่ยนเฉพาะ receipt-api
+$DC down                            # ปิดทั้งชุด (ข้อมูลยังอยู่) ห้ามใส่ -v
+
+docker logs --tail 50 rmutsb-receipt-api          # log ล่าสุด
+docker logs rmutsb-receipt-api 2>&1 | grep -E "\[save\]|\[mail\]"   # log การบันทึก/ส่งอีเมล
+docker exec rmutsb-receipt-api node reset-password.js Admin          # ตั้งรหัสแอดมินใหม่
+
+# ทดสอบแต่ละชั้นจากในเซิร์ฟเวอร์
+curl -s http://127.0.0.1:8100/gas/healthz        # ผ่าน Caddy ตรงเครื่องนี้
+curl -s https://โดเมน/gas/healthz                # ผ่าน NPM แบบที่ผู้ใช้เห็น</code></pre>
+
+<h3>log ที่ receipt-api เขียนให้</h3>
+<table>
+<tr><th>รูปแบบ</th><th>ความหมาย</th></tr>
+<tr><td><code>[save] สำเร็จ user=… bytes=… books=… receipts=…</code></td><td>บันทึกข้อมูลสำเร็จ (ดูขนาดที่ส่งได้ด้วย)</td></tr>
+<tr><td><code>[save] ไม่สำเร็จ status=409 … err=…</code></td><td>ถูกปฏิเสธ พร้อมสถานะและสาเหตุ</td></tr>
+<tr><td><code>[mail] success … to=…</code></td><td>ส่งอีเมลได้</td></tr>
+<tr><td><code>[mail] ส่งไม่สำเร็จ … err=…</code></td><td>SMTP ใช้ไม่ได้ (เช่น <code>ENOTFOUND</code>, auth ผิด)</td></tr>
+<tr><td><code>[mail] ปฏิเสธ 403 …</code></td><td>ผู้ใช้ทั่วไปพยายามส่งไปอีเมลของคนอื่น</td></tr>
+</table>
+<p>log ไม่บันทึกเนื้อหาข้อมูลหรืออีเมลเพราะอาจมีรหัสผ่านชั่วคราว</p>
+
+<!-- ======================================================= -->
+<h2 id="s10">10. แก้ปัญหา: คิดทีละชั้น</h2>
+<p>หลักคิดคือ <strong>ไล่จากนอกเข้าใน แล้วหยุดที่ชั้นแรกที่พัง</strong> อย่าเดาจากอาการปลายทาง</p>
+
+<figure>
+<svg viewBox="0 0 900 120" role="img" aria-label="ลำดับชั้นที่ใช้ไล่ปัญหา">
+  <g font-size="14" text-anchor="middle">
+    <rect class="node" x="10" y="30" width="130" height="60" rx="10"/><text x="75" y="55" font-weight="700">1 DNS/โดเมน</text><text x="75" y="75" class="small">ชี้ถูกเครื่องไหม</text>
+    <rect class="node" x="190" y="30" width="130" height="60" rx="10"/><text x="255" y="55" font-weight="700">2 NPM</text><text x="255" y="75" class="small">Proxy Host ถูกไหม</text>
+    <rect class="node" x="370" y="30" width="130" height="60" rx="10"/><text x="435" y="55" font-weight="700">3 Caddy :8100</text><text x="435" y="75" class="small">ตอบ 200 ไหม</text>
+    <rect class="node" x="550" y="30" width="150" height="60" rx="10"/><text x="625" y="55" font-weight="700">4 receipt-api</text><text x="625" y="75" class="small">healthz / log</text>
+    <rect class="node" x="750" y="30" width="140" height="60" rx="10"/><text x="820" y="55" font-weight="700">5 Postgres</text><text x="820" y="75" class="small">ข้อมูล/สิทธิ์</text>
+  </g>
+  <path class="edge" d="M140 60H188"/><path class="edge" d="M320 60H368"/><path class="edge" d="M500 60H548"/><path class="edge" d="M700 60H748"/>
+</svg>
+<figcaption>ทดสอบจากชั้นนอกสุดเข้ามา ชั้นแรกที่ผิดคือที่ที่ต้องแก้</figcaption>
+</figure>
+
+<h3>วิธีอ่านรหัสสถานะ</h3>
+<table>
+<tr><th>อาการ</th><th>ความหมาย</th><th>ดูที่</th></tr>
+<tr><td><strong>502 Bad Gateway</strong> ที่ header บอก <code>openresty</code></td><td>NPM ต่อไปหาเซิร์ฟเวอร์ปลายทางไม่ได้</td><td>ค่า Forward ใน NPM / ไฟร์วอลล์ (ชั้น 2)</td></tr>
+<tr><td>เรียก <code>:8100</code> ตรงได้ 200 แต่ผ่านโดเมนได้ 502</td><td>ปัญหาอยู่ที่ NPM ไม่ใช่เครื่องระบบ</td><td>NPM</td></tr>
+<tr><td><strong>401</strong></td><td>ไม่มี/หมดอายุ token (เป็นเรื่องปกติถ้าไม่ได้ล็อกอิน)</td><td>ล็อกอินใหม่</td></tr>
+<tr><td><strong>403</strong></td><td>ล็อกอินแล้วแต่สิทธิ์ไม่พอ</td><td>บทบาทผู้ใช้, log <code>[mail] ปฏิเสธ</code></td></tr>
+<tr><td><strong>409</strong></td><td>ข้อมูลชนกัน/เลขซ้ำ (ตั้งใจให้เกิด)</td><td>กดบันทึกซ้ำหลังโหลดข้อมูลใหม่, log <code>[save]</code></td></tr>
+<tr><td><strong>413</strong></td><td>ข้อมูลใหญ่เกินที่ proxy ยอม</td><td><code>client_max_body_size</code> ใน NPM</td></tr>
+<tr><td>HTTP 200 แต่ <code>status:"error"</code> ในเนื้อหา</td><td>ข้อผิดพลาดที่ receipt-api จับได้เอง (เช่น SMTP)</td><td>log ของ receipt-api</td></tr>
+</table>
+
+<h3>เทคนิค: เช็คว่าคำขอมาถึงเครื่องเราไหม</h3>
+<p>เมื่อสงสัยว่า proxy ไม่ส่งอะไรมาเลย ให้จับแพ็กเก็ตที่พอร์ต 8100 ระหว่างที่ทดสอบโดเมน</p>
+<pre><code>sudo tcpdump -nn -i any -c 10 'tcp port 8100 and not host 127.0.0.1'
+# แล้วเปิดโดเมนจากอีกเครื่อง: 0 packets = ไม่มีอะไรมาถึงเครื่องนี้ ปัญหาอยู่ก่อนหน้า</code></pre>
+
+<!-- ======================================================= -->
+<h2 id="s11">11. กรณีจริงที่เจอในโปรเจกต์</h2>
+<p>ทั้งหมดเกิดขึ้นจริงช่วงตั้งระบบ ใช้เป็นแบบฝึกการไล่ชั้นได้</p>
+
+<details>
+<summary>กรณี A: เปิดโดเมนได้ 502 ทั้งที่เครื่องระบบปกติ</summary>
+<p><strong>สิ่งที่เห็น:</strong> <code>https://โดเมน/</code> ได้ 502 ทุกเส้นทาง แต่เรียก <code>http://IP:8100/</code> ได้ 200</p>
+<p><strong>วิธีไล่:</strong> header ของ 502 เป็น <code>openresty</code> แปลว่ามาจาก NPM → จับแพ็กเก็ตที่ :8100 ได้ 0 packets ระหว่างทดสอบ แปลว่า NPM ไม่เคยพยายามต่อเข้าเครื่องระบบเลย</p>
+<p><strong>บทเรียน:</strong> ปัญหาอยู่ที่ Proxy Host ใน NPM (ชี้ผิดที่ / โดเมนไม่ตรง / ยังไม่ได้ใช้ค่าใหม่) ไม่ต้องแก้ฝั่งเครื่องระบบ ผู้ดูแล NPM แก้ค่าแล้วหาย</p>
+</details>
+
+<details>
+<summary>กรณี B: ผู้ใช้ส่งอีเมลแจ้งรหัสไม่ได้</summary>
+<p><strong>สิ่งที่เห็น:</strong> ผู้ใช้ในมหาวิทยาลัยเข้าระบบได้ แต่ส่งอีเมลให้ผู้อื่นไม่ได้</p>
+<p><strong>วิธีไล่:</strong> log ของ receipt-api ว่างเปล่า (ยังไม่มีการ log) → เพิ่ม log <code>[mail]</code> → ทดสอบ SMTP จากใน container ด้วย <code>nodemailer.verify()</code> ได้ <code>ENOTFOUND supabase-mail</code></p>
+<p><strong>สาเหตุ:</strong> <code>SMTP_HOST</code> ยังเป็นค่าตัวอย่างของ Supabase ที่ไม่มีเซิร์ฟเวอร์อยู่จริง <strong>บทเรียน:</strong> เมื่อไม่มี log ให้เพิ่ม log ก่อนเดา และทดสอบชั้นที่สงสัยตรง ๆ แทนการเดาจากอาการ</p>
+</details>
+
+<details>
+<summary>กรณี C: แก้โค้ดแล้ว rebuild แต่ log ใหม่ไม่ขึ้น</summary>
+<p><strong>สิ่งที่เห็น:</strong> build สำเร็จ container ขึ้น "Up 3 days" และในไฟล์ไม่มีโค้ดใหม่</p>
+<p><strong>สาเหตุ:</strong> Docker build จาก <code>stack/receipt-api/</code> (สำเนา) ไม่ใช่ <code>selfhost/receipt-api/</code> (ต้นฉบับ) และ container ไม่ถูกสร้างใหม่เพราะ image ที่ใช้อยู่ไม่เปลี่ยน</p>
+<p><strong>วิธีตรวจ:</strong> <code>docker exec rmutsb-receipt-api grep -c '\[mail\]' /app/server.js</code> ต้องไม่เป็น 0 จึงแน่ใจว่าโค้ดใหม่ถูกใช้จริง</p>
+</details>
+
+<details>
+<summary>กรณี D: เพิ่มเล่มใบเสร็จไม่ได้ (ยังไม่ทราบสาเหตุ)</summary>
+<p>ตรวจแล้วว่าข้อมูลในฐานข้อมูลปกติและไม่ใช่ขนาดคำขอใหญ่เกิน แต่ยังไม่ได้ข้อความ error จากผู้ใช้ จึงเพิ่ม log <code>[save]</code> ไว้ เมื่อเกิดซ้ำให้ดู <code>docker logs rmutsb-receipt-api | grep "\[save\]"</code> จะเห็นสถานะและสาเหตุทันที</p>
+</details>
+
+<!-- ======================================================= -->
+<h2 id="s12">12. เส้นทางการเรียนรู้ และคำศัพท์</h2>
+
+<h3>ลำดับที่แนะนำ (ลงมือทำจริงดีกว่าอ่านอย่างเดียว)</h3>
+<ol class="steps">
+  <li>รัน <code>docker compose … ps</code> และ <code>docker logs</code> ดูว่าแต่ละ container ทำอะไร จับคู่กับตารางหัวข้อ 3.1</li>
+  <li>เปิด <code>selfhost/Caddyfile</code> (ไม่ถึง 30 บรรทัด) อ่านให้เข้าใจกติกาแยกเส้นทาง</li>
+  <li>อ่าน <code>selfhost/receipt-api/server.js</code> ส่วน route (ค้นคำว่า <code>createServer</code>) เห็นว่า <code>action</code> แต่ละตัวไปที่ไหน</li>
+  <li>อ่าน <code>supabase/secure.sql</code> ทั้งไฟล์ (ราว 60 บรรทัด) เพื่อเข้าใจสิทธิ์ของฐานข้อมูล</li>
+  <li>ทดลองบนเครื่องตัวเองด้วย <code>DOMAIN=localhost bash setup.sh</code> (ไม่แตะข้อมูลจริง) แล้วลองทำให้พัง เช่น ปิด receipt-api ดูว่าหน้าเว็บทำอย่างไร</li>
+  <li>เมื่อพร้อม อ่านฟังก์ชัน <code>persistAppStateToServer</code> และ <code>saveAppState</code> คู่กัน เพื่อเห็นว่าฝั่งหน้าเว็บกับเซิร์ฟเวอร์คุยกันอย่างไร</li>
+</ol>
+
+<h3>คำศัพท์</h3>
+<table>
+<tr><th>คำ</th><th>ความหมาย</th></tr>
+<tr><td>Docker container</td><td>โปรแกรมหนึ่งตัวที่รันแยกเป็นกล่อง มี network และไฟล์ของตัวเอง</td></tr>
+<tr><td>Docker Compose</td><td>ไฟล์ที่ประกาศว่าต้องรัน container อะไรบ้าง เชื่อมกันอย่างไร สั่งทีเดียวทั้งชุด</td></tr>
+<tr><td>Image / build</td><td>แม่แบบของ container / การสร้างแม่แบบจากโค้ด</td></tr>
+<tr><td>Reverse proxy</td><td>ตัวหน้าบ้านที่รับคำขอแล้วส่งต่อไปเครื่องหลังบ้าน (NPM และ Caddy ในระบบนี้)</td></tr>
+<tr><td>Postgres</td><td>ฐานข้อมูลเชิงสัมพันธ์ที่เก็บข้อมูลจริง</td></tr>
+<tr><td>PostgREST</td><td>ตัวแปลงตารางใน Postgres เป็น REST API อัตโนมัติ (<code>/rest/v1</code>)</td></tr>
+<tr><td>RLS (Row Level Security)</td><td>กฎในฐานข้อมูลที่ตัดสินรายแถวว่าใครอ่าน/เขียนได้</td></tr>
+<tr><td>JWT / token</td><td>บัตรผ่านดิจิทัลที่ลงนามด้วย secret ใช้พิสูจน์ตัวตนโดยไม่ต้องส่งรหัสผ่านซ้ำ</td></tr>
+<tr><td>JWT_SECRET</td><td>กุญแจลงนามบัตรผ่าน ใครได้ไปปลอมบัตรผ่านได้ จึงอยู่ใน <code>.env</code> เท่านั้น</td></tr>
+<tr><td>scrypt / hash</td><td>วิธีเก็บรหัสผ่านแบบย้อนกลับไม่ได้ ระบบจึงบอกรหัสเดิมของใครไม่ได้ ทำได้เพียงตั้งใหม่</td></tr>
+<tr><td>CORS</td><td>กฎของเบราว์เซอร์ว่าหน้าเว็บจากที่หนึ่งเรียก API อีกที่ได้ไหม (ระบบนี้ตั้งเปิดกว้าง และใช้ token ป้องกันแทน)</td></tr>
+<tr><td>SMTP</td><td>โปรโตคอลส่งอีเมล ต้องมีเซิร์ฟเวอร์ปลายทางจริง</td></tr>
+<tr><td>healthy</td><td>container ผ่านการตรวจสุขภาพของตัวเอง (ไม่ได้แปลว่าตั้งค่าถูก)</td></tr>
+<tr><td>409 Conflict</td><td>สถานะ HTTP ที่ระบบนี้ใช้บอกว่า "ข้อมูลของคุณเก่ากว่าของจริง"</td></tr>
+</table>
+
+<div class="box ok"><strong class="t">จำให้ได้ 3 ข้อก็พอแล้วในช่วงแรก</strong>
+<ol>
+<li>คำขอวิ่ง <em>NPM → Caddy:8100 → (receipt-api | Supabase | ไฟล์เว็บ)</em></li>
+<li>อ่านตรงจาก Supabase ได้ แต่ <em>เขียนต้องผ่าน receipt-api เท่านั้น</em></li>
+<li>มีปัญหาให้ไล่จากนอกเข้าใน และแก้ที่ต้นฉบับใน <code>selfhost/</code> ไม่ใช่สำเนาใน <code>stack/</code></li>
+</ol></div>
+
+<p class="lead" style="margin-top:3rem">เอกสารนี้สรุปจากโค้ดและการตั้งค่าจริง ณ วันที่เขียน (ธันวาคม 2569) ถ้าโค้ดเปลี่ยน ให้ยึดโค้ดเป็นหลัก และแก้คู่มือตาม</p>
+</main>
+</div>
+</body>
+</html>
