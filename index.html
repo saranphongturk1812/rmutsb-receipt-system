@@ -8164,8 +8164,9 @@ ${loginUrl}
       });
 
       appState.books = books;
-      document.getElementById("bookNoInput").value = "";
       await persistAppState();
+      // ล้างช่องกรอกเมื่อบันทึกสำเร็จเท่านั้น ถ้าบันทึกไม่ได้ผู้ดูแลจะไม่ต้องพิมพ์ใหม่
+      document.getElementById("bookNoInput").value = "";
       renderReceiptBooksTable();
       renderUserPortalBannersAndDropdowns();
       populateBookFilterDropdowns();
